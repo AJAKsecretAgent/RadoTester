@@ -16,8 +16,10 @@ const PROFILE_HEIGHT = 300;
 // third was checked against the abstract of its paper only.
 const PUBLISHED = {
   band: { from: 0.3, to: 0.7, source: "the 2011 report" },
-  studies:
-    "0.29 \u00b1 0.10 to 0.53 \u00b1 0.16 mm in one commissioning study of one system (Phys Med Biol 2008;53(17):4697-4718) and 0.40 \u00b1 0.18 to 0.55 \u00b1 0.20 mm in more than 200 film tests on one system (Phys Med Biol 2018;63(16):165015; abstract read only)",
+  studies: [
+    "0.29 \u00b1 0.10 to 0.53 \u00b1 0.16 mm in one commissioning study of one system (Phys Med Biol 2008;53(17):4697-4718).",
+    "0.40 \u00b1 0.18 to 0.55 \u00b1 0.20 mm in more than 200 film tests on one system (Phys Med Biol 2018;63(16):165015; abstract read only).",
+  ],
 };
 
 /** Journal, volume and pages of a report of meta.json, without its authors. */
@@ -47,7 +49,7 @@ export function createBudgetView(root, data) {
           label: sourceMeta.get(entry.key).label,
           value: entry.value,
           text: mm3(entry.value),
-          tip: `${sourceMeta.get(entry.key).label} alone: ${mm3(entry.value)} RMS. Size assumed: ${sourceMeta.get(entry.key).nominal}.`,
+          tip: `${sourceMeta.get(entry.key).label} alone: ${mm3(entry.value)}. Size assumed: ${sourceMeta.get(entry.key).nominal}.`,
           kind: "plain",
         })),
         { label: "All seven together", value: alone.all_together_rms_mm, text: mm3(alone.all_together_rms_mm), kind: "key" },
@@ -57,7 +59,7 @@ export function createBudgetView(root, data) {
         max: 0.25,
         ticks: [0, 0.05, 0.1, 0.15, 0.2, 0.25],
         tickText: (value) => value.toFixed(2),
-        axisLabel: `RMS dose shift over ${alone.sample_count} simulated deliveries (mm)`,
+        axisLabel: `typical dose shift (RMS) over ${alone.sample_count} simulated deliveries (mm)`,
         labelWidth: 270,
       },
     ),
@@ -88,7 +90,7 @@ export function createBudgetView(root, data) {
           max: 1,
           ticks: [0, 0.25, 0.5, 0.75, 1],
           tickText: (value) => String(value),
-          axisLabel: `total-order index for the ${measure === "offset" ? "dose shift" : "edge blur"}`,
+          axisLabel: `share of the spread of the ${measure === "offset" ? "dose shift" : "edge blur"} (total-order index)`,
           labelWidth: 270,
         },
       ),
@@ -167,7 +169,7 @@ export function createBudgetView(root, data) {
       svg("text", { class: "axis-label", x: 4, y: 11 }, `deliveries per ${histogram.bin_width_mm} mm, of ${count(histogram.sample_count)}`),
       svg("line", { class: "threshold", x1: x(histogram.tolerance_mm), x2: x(histogram.tolerance_mm), y1: margin.top - 12, y2: plotBottom }),
       // On a narrow chart the top line has no room for a third label.
-      svg("text", { class: "threshold-label", x: x(histogram.tolerance_mm) - 5, y: width < 520 ? margin.top + 34 : margin.top - 4, "text-anchor": "end" }, `tolerance ${histogram.tolerance_mm} mm`),
+      svg("text", { class: "threshold-label", x: x(histogram.tolerance_mm) - 5, y: width < 520 ? margin.top + 34 : margin.top - 4, "text-anchor": "end" }, `limit ${histogram.tolerance_mm} mm`),
       svg("line", { class: "mark-line", x1: x(histogram.mean_mm), x2: x(histogram.mean_mm), y1: margin.top - 12, y2: plotBottom }),
       svg("text", { class: "point-label", x: x(histogram.mean_mm) - 5, y: margin.top - 4, "text-anchor": "end" }, "mean"),
       svg("line", { class: "mark-line", x1: x(histogram.percentile_95_mm), x2: x(histogram.percentile_95_mm), y1: margin.top - 12, y2: plotBottom }),
@@ -183,36 +185,35 @@ export function createBudgetView(root, data) {
   const plane = encoding.planes.find((entry) => entry.name === comparison.film);
   const cases = [
     { key: "plan", title: "Plan", text: "no error" },
-    { key: "systematic", title: "Systematic", text: `the same ${comparison.magnitude_mm} mm error at every node` },
-    { key: "random", title: "Random", text: `a new ${comparison.magnitude_mm} mm error at every node` },
+    { key: "systematic", title: "Shift", text: "the same error every time" },
+    { key: "random", title: "Jitter", text: "a new error every time" },
   ];
-  const films = cases.map((entry) => ({ ...entry, values: decodeFilm(comparison.cases[entry.key].film), canvas: el("canvas", { role: "img", "aria-label": `${entry.title}: dose on the ${comparison.film} film` }) }));
+  const planValues = decodeFilm(comparison.cases.plan.film);
+  const films = cases.map((entry) => ({
+    ...entry,
+    values: entry.key === "plan" ? planValues : decodeFilm(comparison.cases[entry.key].film),
+    canvas: el("canvas", { class: "film", role: "img", "aria-label": `${entry.title}: dose on the film, ${entry.text}` }),
+  }));
   const drawFilms = () => {
     for (const film of films) {
-      const offset = comparison.cases[film.key].offset_mm;
       drawFilm(film.canvas, film.values, {
         encoding,
-        axes: ["x", "z"],
+        level: comparison.blur_levels[1],
+        plan: film.key === "plan" ? null : planValues,
         planned: plane.planned_centroid_uv_mm,
-        delivered: film.key === "plan" ? null : [plane.planned_centroid_uv_mm[0] + offset[0], plane.planned_centroid_uv_mm[1] + offset[2]],
-        levels: comparison.blur_levels,
       });
     }
   };
   const lightbox = el(
     "div",
-    { class: "lightbox lightbox-three" },
+    { class: "films films-three" },
     films.map((film) =>
       el(
         "figure",
-        { class: "film" },
+        {},
+        el("figcaption", {}, el("b", {}, film.title), `, ${film.text}`),
         film.canvas,
-        el(
-          "figcaption",
-          {},
-          el("b", {}, film.title),
-          ` \u00b7 ${film.text}. Shift ${mm(comparison.cases[film.key].shift_mm)}, edge ${mm(comparison.cases[film.key].blur_mm)}.`,
-        ),
+        el("p", { class: "quiet" }, `Off plan ${mm(comparison.cases[film.key].shift_mm)}, edge ${mm(comparison.cases[film.key].blur_mm)}`),
       ),
     ),
   );
@@ -236,7 +237,7 @@ export function createBudgetView(root, data) {
       })),
       {
         height: PROFILE_HEIGHT,
-        label: "Dose along a line through the target centre for the plan, a systematic and a random error",
+        label: "Dose along a line through the target centre for the plan, a shift and a jitter",
         x: {
           domain: [comparison.profile_start_mm, profileEnd],
           ticks: [-30, -20, -10, 0, 10, 20, 30].map((value) => ({ value, text: String(value) })),
@@ -256,96 +257,142 @@ export function createBudgetView(root, data) {
   const systematic = comparison.cases.systematic;
   const random = comparison.cases.random;
   root.append(
-    el(
-      "header",
-      { class: "view-head" },
-      el("h1", {}, "The error budget of a machine in working order"),
-      el(
-        "p",
-        { class: "lead" },
-        "An error budget lists what can push a beam off target on a healthy machine, with a size for each. The sizes here are assumptions, each set so that its part of the simulator matches a published measurement or sits inside a published tolerance. Nothing was tuned to the end-to-end result.",
-      ),
-    ),
+    el("h1", {}, "Error budget"),
+    el("p", { class: "lead" }, "What pushes a beam off target on a machine in working order; every size here is an assumption."),
     el(
       "section",
-      { class: "instrument", "aria-labelledby": "sources-heading" },
-      el("h2", { id: "sources-heading" }, "What each source contributes alone"),
-      el(
-        "p",
-        {},
-        "Each bar is the dose shift when only that source acts, as an RMS (root mean square, a typical size) over many deliveries. All seven together give ",
-        b(mm3(alone.all_together_rms_mm)),
-        ". Small independent errors should add as the root of the sum of their squares, which gives ",
-        b(mm3(alone.root_sum_square_mm)),
-        ": the two agree, which is one check that the simulator combines its errors correctly.",
-      ),
+      { class: "stack", "aria-labelledby": "sources-heading" },
+      el("h2", { id: "sources-heading" }, "Each source alone"),
+      el("p", { class: "caption" }, "Typical dose shift when only that source acts."),
       sourcesHost,
+      el(
+        "details",
+        {},
+        el("summary", {}, "How to read this"),
+        el(
+          "p",
+          {},
+          "Each size is an assumption, set so that its part of the simulator matches a published measurement or sits inside a published tolerance.",
+        ),
+        el("p", {}, "Nothing was tuned to the end-to-end result."),
+        el("p", {}, "RMS is the root mean square, a typical size over many deliveries. All seven together give ", b(mm3(alone.all_together_rms_mm)), "."),
+        el(
+          "p",
+          {},
+          "Small independent errors should add as the root of the sum of their squares, which gives ",
+          b(mm3(alone.root_sum_square_mm)),
+          ".",
+        ),
+        el("p", {}, "The two agree, which is one check that the simulator combines its errors correctly."),
+      ),
     ),
     el(
       "section",
-      { class: "instrument", "aria-labelledby": "sobol-heading" },
-      el("h2", { id: "sobol-heading" }, "Which source drives the shift, and which the blur"),
+      { class: "stack", "aria-labelledby": "sobol-heading" },
+      el("h2", { id: "sobol-heading" }, "What drives the shift and the blur"),
+      el("p", { class: "caption" }, "The shift has several drivers. The blur has one: the mounting of the radiation source."),
+      el("div", { class: "two-up" }, sobolHost("offset"), sobolHost("blur")),
       el(
-        "p",
+        "details",
         {},
-        "A total-order index is the share of the spread of a result that involves one source, alone or together with others, so the shares can add up to more than one. ",
-        "The shift has several drivers. The blur has one: the mounting of the radiation source, with an index of ",
-        b(budget.sobol.blur.total_order[toolIndex].toFixed(2)),
-        `. Computed from ${count(budget.sobol.evaluation_count)} simulated deliveries; the ranges are 95 % confidence intervals.`,
+        el("summary", {}, "How to read this"),
+        el(
+          "p",
+          {},
+          "A total-order index is the share of the spread of a result that involves one source, alone or together with others.",
+        ),
+        el("p", {}, "The shares can therefore add up to more than one."),
+        el(
+          "p",
+          {},
+          "For the blur, the mounting of the radiation source has an index of ",
+          b(budget.sobol.blur.total_order[toolIndex].toFixed(2)),
+          ".",
+        ),
+        el("p", {}, `Computed from ${count(budget.sobol.evaluation_count)} simulated deliveries. The ranges are 95 % confidence intervals.`),
       ),
-      el("div", { class: "bench-split" }, sobolHost("offset"), sobolHost("blur")),
     ),
     el(
       "section",
-      { class: "instrument", "aria-labelledby": "histogram-heading" },
-      el("h2", { id: "histogram-heading" }, "The end-to-end result of a healthy machine, and where it differs from published values"),
-      el(
-        "p",
-        {},
-        `Over ${count(histogram.sample_count)} simulated deliveries the dose centre lands `,
-        b(mm(histogram.mean_mm)),
-        " from the plan on average, with a 95th percentile of ",
-        b(mm(histogram.percentile_95_mm)),
-        ". ",
-        b(`${histogram.count_above} of ${count(histogram.sample_count)}`),
-        ` exceed the ${mm(histogram.tolerance_mm)} tolerance.`,
-      ),
+      { class: "stack", "aria-labelledby": "histogram-heading" },
+      el("h2", { id: "histogram-heading" }, "The result of a machine in working order"),
+      el("p", { class: "caption" }, "Simulated deliveries land closer to plan than published values for real machines."),
       histogramHost,
       el(
-        "p",
+        "details",
         {},
-        `This is lower than published measurements on real machines: ${PUBLISHED.band.from} to ${PUBLISHED.band.to} mm for a well-calibrated system (${bandSource}), ${PUBLISHED.studies}. `,
-        "The likely reason, which was not tested, is that the model leaves out contributors of a real test: film and phantom set-up, CT and planning resolution, dose calculation, mechanical play, and more.",
+        el("summary", {}, "How to read this"),
+        el(
+          "p",
+          {},
+          `Over ${count(histogram.sample_count)} simulated deliveries the dose centre lands `,
+          b(mm(histogram.mean_mm)),
+          " from the plan on average, with a 95th percentile of ",
+          b(mm(histogram.percentile_95_mm)),
+          ".",
+        ),
+        el("p", {}, b(`${histogram.count_above} of ${count(histogram.sample_count)}`), ` exceed the ${mm(histogram.tolerance_mm)} limit.`),
+        el(
+          "p",
+          {},
+          `Published measurements on real machines are higher: ${PUBLISHED.band.from} to ${PUBLISHED.band.to} mm for a well-calibrated system (${bandSource}).`,
+        ),
+        PUBLISHED.studies.map((study) => el("p", {}, study)),
+        el(
+          "p",
+          {},
+          "The likely reason, which was not tested: the model leaves out film and phantom set-up, CT and planning resolution, dose calculation, mechanical play, and more.",
+        ),
       ),
     ),
     el(
       "section",
-      { class: "instrument films-panel", "aria-labelledby": "kinds-heading" },
-      el("h2", { id: "kinds-heading" }, "A shift moves the dose. Jitter blurs it."),
+      { class: "stack", "aria-labelledby": "kinds-heading" },
+      el("h2", { id: "kinds-heading" }, "Shift against jitter"),
       el(
         "p",
-        {},
-        `The same ${comparison.magnitude_mm} mm error in finding the target, applied two ways. Applied the same way at every node (systematic), it moves the dose centre by `,
-        b(mm(systematic.shift_mm)),
-        " and leaves the edge at ",
-        b(mm(systematic.blur_mm)),
-        `, against ${mm(comparison.cases.plan.blur_mm)} planned. Drawn afresh at every node (random), it moves the centre by only `,
-        b(mm(random.shift_mm)),
-        " and widens the edge to ",
-        b(mm(random.blur_mm)),
-        `. The edge width is measured between the ${pct(comparison.blur_levels[0], 0)} and the ${pct(comparison.blur_levels[1], 0)} isodose lines. A test that measures where the dose centre lies sees the first kind and passes the second.`,
+        { class: "caption" },
+        `A ${comparison.magnitude_mm} mm target-finding error: the same every time, or new every time.`,
       ),
       lightbox,
       el(
         "ul",
         { class: "legend" },
         el("li", {}, el("span", { class: "key key-line slot-1" }), "plan"),
-        el("li", {}, el("span", { class: "key key-line slot-2" }), "systematic"),
-        el("li", {}, el("span", { class: "key key-line key-dashed slot-3" }), "random"),
+        el("li", {}, el("span", { class: "key key-line slot-2" }), "shift"),
+        el("li", {}, el("span", { class: "key key-line key-dashed slot-3" }), "jitter"),
       ),
       profileHost,
+      el(
+        "details",
+        {},
+        el("summary", {}, "How to read this"),
+        el(
+          "p",
+          {},
+          "Applied the same way at every beam position, the error moves the dose centre by ",
+          b(mm(systematic.shift_mm)),
+          " and leaves the edge at ",
+          b(mm(systematic.blur_mm)),
+          `, against ${mm(comparison.cases.plan.blur_mm)} planned.`,
+        ),
+        el(
+          "p",
+          {},
+          "Drawn afresh at every position, it moves the centre by only ",
+          b(mm(random.shift_mm)),
+          " and widens the edge to ",
+          b(mm(random.blur_mm)),
+          ".",
+        ),
+        el(
+          "p",
+          {},
+          `The edge width is measured between ${pct(comparison.blur_levels[0], 0)} and ${pct(comparison.blur_levels[1], 0)} of the largest dose. Dashed outline: the plan.`,
+        ),
+        el("p", {}, "A test that measures where the dose centre lies sees the first kind and passes the second."),
+      ),
     ),
-    el("p", { class: "fine" }, `Seed ${budget.seed}. `, budget.about),
   );
 
   return { show: drawFilms };

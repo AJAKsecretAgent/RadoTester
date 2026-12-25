@@ -45,10 +45,10 @@ function showFailure(error) {
       "p",
       { class: "boot-note", role: "alert" },
       fromFile
-        ? "This page reads its data files over HTTP, which a browser does not allow for a page opened from the file system. In the project folder run "
-        : "The data files of this page could not be loaded. Serve the folder docs/explorer over HTTP, for example with ",
+        ? "This page reads its data over HTTP, which a browser does not allow for a page opened from the file system. In the project folder run "
+        : "The data of this page could not be loaded. Reload the page, or serve the folder docs/explorer over HTTP with ",
       el("code", {}, "make explorer"),
-      fromFile ? " and open http://127.0.0.1:8765/." : `, and reload. (${error.message})`,
+      fromFile ? " and open http://127.0.0.1:8765/." : `. (${error.message})`,
     ),
   );
 }

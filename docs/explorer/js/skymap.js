@@ -54,10 +54,10 @@ export function drawSky(canvas, miss, options) {
   const low = tokenRgb("--seq-0");
   const high = tokenRgb("--seq-1");
 
-  // Rings and the two room axes.
+  // Rings and the two room axes; the head end of the couch is up.
   ctx.lineWidth = 1;
   ctx.strokeStyle = rgbText(rule, 1);
-  ctx.font = `10px ${token("--font-mono")}`;
+  ctx.font = `11px ${token("--font")}`;
   ctx.fillStyle = rgbText(muted, 1);
   ctx.textBaseline = "middle";
   for (const ring of RINGS_DEG) {
@@ -72,9 +72,7 @@ export function drawSky(canvas, miss, options) {
   ctx.lineTo(Math.round(cx) + 0.5, cy + radius);
   ctx.stroke();
   ctx.textAlign = "center";
-  ctx.fillText("head end (+y)", cx, cy - radius - 10);
-  ctx.textAlign = "right";
-  ctx.fillText("+x", cx + radius + 16, cy - 8);
+  ctx.fillText("head end", cx, cy - radius - 10);
 
   // Nodes: a needle for the miss and a dot at the node.
   const nodeCount = options.disc.length;
@@ -120,7 +118,7 @@ export function drawSky(canvas, miss, options) {
 
   // Ring labels, on a patch of the background so that they stay readable
   // over the nodes.
-  ctx.font = `10px ${token("--font-mono")}`;
+  ctx.font = `11px ${token("--font")}`;
   ctx.textAlign = "center";
   for (const ring of RINGS_DEG) {
     const reach = (ring / 90) * radius * Math.SQRT1_2;
@@ -143,7 +141,7 @@ export function drawSky(canvas, miss, options) {
   ctx.stroke();
   ctx.fillStyle = rgbText(muted, 1);
   ctx.textAlign = "left";
-  ctx.fillText("1 mm of miss", keyX + NEEDLE_PX_PER_MM + 6, keyY);
+  ctx.fillText("1 mm miss", keyX + NEEDLE_PX_PER_MM + 6, keyY);
 }
 
 /** The node nearest to a point of the canvas, or null when none is near. */

@@ -1,47 +1,68 @@
-// View 1, "Break the machine": pick a fault and a size, and see the dose
-// films, the five QA tests, the node survey and the classifier's answer
-// of that precomputed scenario.
+// View 1, "Break the machine": pick a broken part and its size, and see
+// where the dose lands, which routine tests notice and what the classifier
+// answers for that precomputed machine.
 
 import { LOUPE_HALF_MM, decodeFilm, drawFilm, drawLoupe } from "./film.js";
 import { drawSky, nodeDisc, pickNode, SKY_MISS_CAP_MM } from "./skymap.js";
 import {
   FAULT_GROUPS,
-  b,
   clamp,
-  count,
   easeInOut,
   el,
   frequency,
   magnitudeText,
+  mark,
   mm,
   onResize,
   onThemeChange,
   pct,
-  pctInterval,
   reducedMotion,
   signed,
-  technicalName,
-  testDescription,
   trim,
 } from "./util.js";
 
 // ---- presentation choices ----
 // Duration of the one animation of the page: films and node maps easing
-// from one scenario to the next.
+// from one machine to the next.
 const EASE_MS = 380;
-// The gauges of the five tests share one scale: the reading as a share of
-// its tolerance, drawn up to this many times the tolerance.
-const GAUGE_SPAN = 2;
 // Scale of the four stereo-gap bars, in mm (the largest gap among the
 // scenarios is 4.9 mm).
 const GAP_SPAN_MM = 5;
-// The scenario shown when the page opens: a fault that the tests catch.
+// The machine shown when the page opens: a fault that the tests catch.
 export const OPENING_SCENARIO = "encoder_offset_joint_1-05";
-// The size a fault is set to when it is picked from the list: mid-range.
+// The size a part is set to when it is picked from the list: mid-range.
 const OPENING_STEP = 5;
-// From this width on the list of machines stands beside the instruments
-// (the same breakpoint as in the style sheet).
-const WIDE_LAYOUT = "(min-width: 1080px)";
+
+// Short names of the prepared machines in the "Try" line, by scenario id.
+// The machine with nothing broken is the first option of the list of parts.
+const TRY_NAMES = {
+  "encoder_offset_joint_1-05": "A caught fault",
+  "thermal_expansion-08": "Only the yearly test",
+  "tool_offset-05": "A look-alike pair",
+  "registration_bias-04": "No classifier answer",
+  "registration_noise-10": "Blur without a shift",
+};
+
+// The two films, named by where they are seen from. The axial film spans
+// side to side and up; the sagittal film spans head to foot and up.
+const FILM_NAMES = {
+  axial: { title: "End view", long: "seen from the end of the couch" },
+  sagittal: { title: "Side view", long: "seen from the side of the couch" },
+};
+
+// What each routine test does, in one sentence, by test key.
+const TEST_WORDS = {
+  ball_target:
+    "Two beams are aimed at a ball with the X-ray cameras. The reading is their miss of its centre against a stored reference.",
+  end_to_end:
+    "The whole plan is delivered to a test object holding two films. The reading is the distance of the dose centre from the plan.",
+  laser_coincidence:
+    "The distance at the target between the alignment laser and the radiation beam, at one arm position and without the cameras.",
+  path_verification:
+    "Without the cameras, the laser is pointed from every beam position. The reading is the largest miss of the target centre.",
+  delivery_qa:
+    "The delivered films are compared point by point with the planned films. The reading is the share of points that agree.",
+};
 
 // The prepared machines whose recorded answer carries a correction by the
 // project's reviewer (see `corrections` below).
@@ -61,20 +82,6 @@ const VERDICTS = {
 
 function scenarioId(fault, step) {
   return fault ? `${fault}-${String(step).padStart(2, "0")}` : "no_fault";
-}
-
-/** The share of its tolerance that a reading uses (1 = at the limit). */
-function toleranceUsed(reading, test) {
-  if (test.passes === "above") return (100 - reading.value) / (100 - reading.tolerance);
-  return reading.value / reading.tolerance;
-}
-
-function sentenceCase(text) {
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
-
-function stamp(passed) {
-  return el("span", { class: `stamp stamp-${passed ? "pass" : "fail"}` }, passed ? "Pass" : "Fail");
 }
 
 /** Recorded text of the assistant as paragraphs and lists, never as HTML. */
@@ -112,243 +119,170 @@ export function createBreakView(root, data, state, api) {
   const byId = new Map(scenarios.scenarios.map((scenario) => [scenario.id, scenario]));
   const faultByKey = new Map(meta.faults.map((fault) => [fault.key, fault]));
   const coverageByKey = new Map(coverage.faults.map((fault) => [fault.key, fault]));
-  const labelOf = (key) => (key === "no_fault" ? meta.no_fault.label : faultByKey.get(key).label);
-  const technicalOf = (key) =>
-    key === "no_fault" ? meta.no_fault.technical : faultByKey.get(key).technical;
+  const labelOf = (key) => (key === "no_fault" ? "Nothing broken" : faultByKey.get(key).label);
   const encoding = scenarios.films;
   const planes = encoding.planes;
   const disc = nodeDisc(meta.nodes.source_mm);
   const missStep = scenarios.survey.miss_step_mm;
   const recorded = (answers || []).filter((entry) => entry.answer !== null && byId.has(entry.scenario));
-  const model = meta.classifier_model;
   const blurLevels = scenarios.end_to_end.blur_levels;
-  const levelWords = blurLevels.map((level) => pct(level, 0));
+  const outlineLevel = blurLevels[1];
   const tolerance = scenarios.end_to_end.tolerance_mm;
   const firstSurvey = scenarios.scenarios[0].survey;
   const inputCount = firstSurvey.beam.length + firstSurvey.laser.length + firstSurvey.stereo_gap_mm.length;
+  const testCount = meta.tests.length;
 
   let current = byId.get(state.scenario) || byId.get(OPENING_SCENARIO);
   let picked = { beam: null, laser: null };
 
-  // ------------------------------------------------------------ rail
+  // ------------------------------------------------------------ controls
 
-  const storyButtons = scenarios.stories.map((story, index) =>
-    el(
-      "button",
-      {
-        type: "button",
-        class: "story",
-        id: `story-${index + 1}`,
-        onclick: () => pick(story.scenario),
+  const partSelect = el(
+    "select",
+    {
+      id: "part",
+      onchange: () => {
+        const key = partSelect.value;
+        select(key === "no_fault" ? "no_fault" : scenarioId(key, OPENING_STEP));
       },
-      el("span", { class: "story-title" }, story.title),
-      el("span", { class: "story-why" }, story.why),
-    ),
-  );
-
-  const faultButtons = new Map();
-  const noFaultButton = el(
-    "button",
-    { type: "button", class: "fault-button no-fault", id: "fault-no_fault", onclick: () => pick("no_fault") },
-    "No fault",
-  );
-  faultButtons.set("no_fault", noFaultButton);
-  const groupBlocks = FAULT_GROUPS.map((group) =>
-    el(
-      "div",
-      { class: "fault-group", role: "group", "aria-label": `${group.name}: ${group.hint}` },
-      el("h3", {}, group.name, el("span", { class: "hint" }, ` ${group.hint}`)),
+    },
+    el("option", { value: "no_fault" }, "Nothing broken"),
+    FAULT_GROUPS.map((group) =>
       el(
-        "div",
-        { class: "fault-list" },
-        group.keys.map((key) => {
-          const button = el(
-            "button",
-            {
-              type: "button",
-              class: "fault-button",
-              id: `fault-${key}`,
-              title: faultByKey.get(key).technical,
-              onclick: () => pick(scenarioId(key, current.fault === key ? current.step : OPENING_STEP)),
-            },
-            faultByKey.get(key).label,
-          );
-          faultButtons.set(key, button);
-          return button;
-        }),
+        "optgroup",
+        { label: group.name },
+        group.keys.map((key) => el("option", { value: key }, faultByKey.get(key).label)),
       ),
     ),
   );
-
-  const rail = el(
-    "aside",
-    { class: "rail", "aria-label": "Choose a machine" },
-    el(
-      "div",
-      { class: "rail-block" },
-      el("h2", {}, "Six machines to start with"),
-      el("div", { class: "stories" }, storyButtons),
-    ),
-    el(
-      "div",
-      { class: "rail-block" },
-      el("h2", {}, "Or break one part yourself"),
-      noFaultButton,
-      groupBlocks,
-    ),
-  );
-
-  // ------------------------------------------------------------ control bar
-
-  const faultTitle = el("h1", { class: "fault-title" });
-  const faultTechnical = el("p", { class: "fault-technical" });
-  const faultExplanation = el("p", { class: "fault-explanation" });
-  const slider = el("input", {
+  const sizeSlider = el("input", {
     type: "range",
-    id: "magnitude",
+    id: "size",
     min: "1",
     max: "10",
     step: "1",
-    "aria-describedby": "magnitude-range",
     oninput: () => {
-      if (current.fault) select(scenarioId(current.fault, Number(slider.value)));
+      if (current.fault) select(scenarioId(current.fault, Number(sizeSlider.value)));
     },
   });
-  const sliderValue = el("output", { class: "slider-value", for: "magnitude" });
-  const sliderRange = el("p", { class: "slider-range", id: "magnitude-range" });
-  const summary = el("div", { class: "summary", "aria-live": "polite" });
+  const sizeValue = el("output", { class: "size-value", for: "size" });
+  const tryLinks = scenarios.stories
+    .filter((story) => TRY_NAMES[story.scenario])
+    .map((story) =>
+      el(
+        "a",
+        {
+          href: "#break",
+          // The data file says "annual"; the page says "yearly" everywhere.
+          title: story.title.replace("annual", "yearly"),
+          data: { scenario: story.scenario },
+          onclick: (event) => {
+            event.preventDefault();
+            select(story.scenario);
+          },
+        },
+        TRY_NAMES[story.scenario],
+      ),
+    );
 
-  const controlBar = el(
+  const controls = el(
     "div",
-    { class: "controlbar" },
-    el("div", { class: "cb-title" }, faultTitle, faultTechnical),
-    el(
-      "div",
-      { class: "cb-slider" },
-      el("label", { for: "magnitude" }, "Size of the fault"),
-      el("div", { class: "slider-row" }, slider, sliderValue),
-      sliderRange,
-    ),
-    summary,
+    { class: "controls" },
+    el("div", { class: "field" }, el("label", { for: "part" }, "Broken part"), partSelect),
+    el("div", { class: "field field-size" }, el("label", { for: "size" }, "Size"), sizeSlider, sizeValue),
+    el("p", { class: "try" }, el("span", {}, "Try:"), tryLinks),
   );
 
-  // ------------------------------------------------------------ films
+  const verdict = el("p", { class: "verdict", "aria-live": "polite" });
+
+  // ------------------------------------------------------------ dose
 
   const filmCanvases = {};
   const loupeCanvases = {};
-  const filmFigures = [];
-  for (const plane of planes) {
-    const axes = plane.name === "axial" ? ["x", "z"] : ["y", "z"];
-    const across = plane.name === "axial" ? "side to side" : "head to foot";
-    for (const kind of ["plan", "delivered"]) {
-      const canvas = el("canvas", {
-        role: "img",
-        "aria-label": `${kind === "plan" ? "Planned" : "Delivered"} dose on the ${plane.name} film`,
-      });
-      filmCanvases[`${plane.name}-${kind}`] = canvas;
-      filmFigures.push(
-        el(
-          "figure",
-          { class: `film film-${kind}` },
-          canvas,
-          el(
-            "figcaption",
-            {},
-            el("b", {}, kind === "plan" ? "Plan" : "Delivered"),
-            ` \u00b7 ${plane.name} film (${axes[0]} ${across}, ${axes[1]} up)`,
-          ),
-        ),
-      );
-    }
+  const filmFigures = planes.map((plane) => {
+    const name = FILM_NAMES[plane.name];
+    filmCanvases[plane.name] = el("canvas", {
+      class: "film",
+      role: "img",
+      "aria-label": `Delivered dose on the film ${name.long}, with the planned outline dashed`,
+    });
     loupeCanvases[plane.name] = el("canvas", {
       class: "loupe",
       role: "img",
-      "aria-label": `Dose centre on the ${plane.name} film against the ${tolerance} mm tolerance`,
+      "aria-label": `Magnified: the dose centre on the film ${name.long} against the ${tolerance} mm limit`,
     });
-  }
-
-  const offsetReadout = el("div", { class: "readout" });
-  const blurReadout = el("div", { class: "readout" });
-  const filmProblem = el("p", { class: "problem" });
+    return el("figure", {}, el("figcaption", {}, name.title), filmCanvases[plane.name], loupeCanvases[plane.name]);
+  });
+  const doseLines = el("dl", { class: "lines" });
+  const filmProblem = el("p", { class: "problem", role: "alert" });
   filmProblem.hidden = true;
 
-  const filmsPanel = el(
+  const dosePanel = el(
     "section",
-    { class: "instrument films-panel", "aria-labelledby": "films-heading" },
+    { class: "col", "aria-labelledby": "dose-heading" },
+    el("h2", { id: "dose-heading" }, "Dose"),
+    el("p", { class: "caption" }, "Solid outline: delivered. Dashed: planned. The circles magnify the centre against the limit."),
+    el("div", { class: "films" }, filmFigures),
+    filmProblem,
+    doseLines,
     el(
-      "header",
-      { class: "instrument-head" },
-      el("h2", { id: "films-heading" }, "Where the dose lands"),
+      "details",
+      {},
+      el("summary", {}, "How to read this"),
+      el("p", {}, "A test object with two films inside receives the whole plan. A stronger tone means more dose."),
+      el("p", {}, `End view: ${FILM_NAMES.axial.long}. Side view: ${FILM_NAMES.sagittal.long}.`),
+      el("p", {}, `Each outline joins the points with ${pct(outlineLevel, 0)} of the largest dose on its film. The cross is the planned dose centre.`),
       el(
         "p",
         {},
-        "The end-to-end test delivers the whole plan to a test object with two films inside, as if it were a patient. ",
-        "Dark means dose. The lines are isodose lines, which join points of equal dose like height lines on a map: ",
-        `pale at ${levelWords[0]} and dark at ${levelWords[1]} of the largest dose on the film. `,
-        `The dotted circle is the ball target, ${encoding.target_radius_mm} mm in radius.`,
+        `Each circle magnifies ${LOUPE_HALF_MM} mm around that centre. Its dashed ring is the ${mm(tolerance)} limit, to scale.`,
       ),
-    ),
-    el("div", { class: "lightbox" }, filmFigures),
-    filmProblem,
-    el(
-      "div",
-      { class: "film-readouts" },
-      planes.map((plane) =>
-        el(
-          "figure",
-          { class: "loupe-figure" },
-          loupeCanvases[plane.name],
-          el("figcaption", {}, `Loupe, ${plane.name} film`),
-        ),
-      ),
-      el(
-        "div",
-        { class: "readout-stack" },
-        offsetReadout,
-        blurReadout,
-        el(
-          "p",
-          { class: "fine" },
-          `Each loupe magnifies ${LOUPE_HALF_MM} mm around the planned dose centre (cross). The dashed circle is the `,
-          mm(tolerance),
-          " tolerance, to scale. The test compares the distance in three dimensions, combined from both films.",
-        ),
-      ),
+      el("p", {}, "The test compares the distance in three dimensions, combined from both films."),
+      el("p", {}, `The edge width is measured between ${pct(blurLevels[0], 0)} and ${pct(blurLevels[1], 0)} of the largest dose.`),
+      el("p", {}, "Every machine here is one simulated example machine with its everyday errors. Only the broken part and its size change."),
     ),
   );
 
   // ------------------------------------------------------------ tests
 
-  const testsGrid = el("div", { class: "tests-grid" });
+  const testRows = el("ul", { class: "tests" });
+  const testNotes = el("dl", { class: "notes" });
   const testsPanel = el(
     "section",
-    { class: "instrument", "aria-labelledby": "tests-heading" },
-    el(
-      "header",
-      { class: "instrument-head" },
-      el("h2", { id: "tests-heading" }, "Five routine tests"),
-      el(
-        "p",
-        {},
-        "Each bar shows how much of its tolerance the reading uses, and the limit sits at the same place on every bar. ",
-        "The last line of each test comes from the coverage study: how often the test fails over many simulated machines with this fault at this size.",
-      ),
-    ),
-    testsGrid,
+    { class: "col", "aria-labelledby": "tests-heading" },
+    el("h2", { id: "tests-heading" }, "Tests"),
+    el("p", { class: "caption" }, "The five routine tests, read on this one example machine."),
+    testRows,
+    el("p", {}, el("a", { href: "#coverage" }, "How often does each test catch it?")),
+    el("details", {}, el("summary", {}, "What each test does"), testNotes),
+  );
+
+  // ------------------------------------------------------------ classifier
+
+  const answerBody = el("div", { class: "answer" });
+  const answerPanel = el(
+    "section",
+    { class: "col", "aria-labelledby": "answer-heading" },
+    el("h2", { id: "answer-heading" }, "Classifier"),
+    el("p", { class: "caption" }, "It reads a simulated survey of every beam position, not the tests."),
+    answerBody,
+    el("p", {}, el("a", { href: "#classifier" }, "How often is it right?")),
   );
 
   // ------------------------------------------------------------ node survey
 
   const skyCanvases = {
     beam: el("canvas", {
+      class: "sky",
       role: "img",
       tabindex: "0",
-      "aria-label": `Miss of the image-guided beam at each of the ${meta.nodes.count} nodes. The arrow keys step through the nodes.`,
+      "aria-label": `Miss of the radiation beam at each of the ${meta.nodes.count} beam positions. The arrow keys step through them.`,
     }),
     laser: el("canvas", {
+      class: "sky",
       role: "img",
       tabindex: "0",
-      "aria-label": `Miss of the alignment laser at each of the ${meta.nodes.count} nodes. The arrow keys step through the nodes.`,
+      "aria-label": `Miss of the alignment laser at each of the ${meta.nodes.count} beam positions. The arrow keys step through them.`,
     }),
   };
   const skyNotes = {
@@ -360,158 +294,60 @@ export function createBreakView(root, data, state, api) {
   const laserNode = meta.nodes.laser_coincidence_node;
 
   const surveyPanel = el(
-    "section",
-    { class: "instrument survey-panel", "aria-labelledby": "survey-heading" },
-    el(
-      "header",
-      { class: "instrument-head" },
-      el("h2", { id: "survey-heading" }, "The node survey: what the classifier reads"),
-      el(
-        "p",
-        {},
-        "A node is one of the ",
-        String(meta.nodes.count),
-        " fixed positions from which the arm fires a beam. Each map looks down on the target from straight overhead; ",
-        "a node's place is the direction its beam comes from. Its needle is how far that beam misses, drawn across the beam in the beam's own frame. ",
-        "Different faults leave different patterns. Such a survey is a simulated measurement and not a routine QA test.",
-      ),
-    ),
+    "details",
+    { class: "below" },
+    el("summary", {}, "What the classifier measured"),
     el(
       "div",
-      { class: "sky-pair" },
-      el(
-        "figure",
-        { class: "sky" },
-        skyCanvases.beam,
-        el("figcaption", {}, el("b", {}, "Radiation beam"), ", aimed with the X-ray cameras. Ringed: the two nodes of the daily check."),
-        skyNotes.beam,
-      ),
-      el(
-        "figure",
-        { class: "sky" },
-        skyCanvases.laser,
-        el("figcaption", {}, el("b", {}, "Alignment laser"), ", without the cameras. Ringed: the node of the laser check."),
-        skyNotes.laser,
-      ),
+      { class: "survey" },
+      el("figure", {}, el("figcaption", {}, "Radiation beam, aimed with the X-ray cameras"), skyCanvases.beam, skyNotes.beam),
+      el("figure", {}, el("figcaption", {}, "Alignment laser, without the cameras"), skyCanvases.laser, skyNotes.laser),
       el(
         "div",
-        { class: "survey-side" },
+        { class: "survey-text" },
         el(
-          "div",
-          { class: "sky-legend" },
-          el("span", { class: "ramp", "aria-hidden": "true" }),
-          el("span", {}, `Colour and needle length grow with the miss, from 0 to ${SKY_MISS_CAP_MM} mm or more. The rings mark 30\u00b0, 60\u00b0 and 90\u00b0 from straight overhead.`),
-        ),
-        el(
-          "div",
-          { class: "gap-block" },
-          el(
-            "p",
-            {},
-            el("b", {}, "Stereo gap"),
-            " at each of the four markers of the target: how far the lines of sight of the two cameras pass each other (mm).",
-          ),
-          gapBars,
+          "p",
+          {},
+          `Each dot is one of ${meta.nodes.count} beam positions, seen from above the target. Its needle shows how far that beam misses.`,
         ),
         el(
           "p",
-          { class: "fine" },
-          `These ${inputCount} numbers are all the classifier is given. It sees no test result and no film.`,
+          {},
+          `Colour and length grow with the miss, up to ${SKY_MISS_CAP_MM} mm. Ringed positions are the ones a routine test uses.`,
+        ),
+        el("p", {}, "Stereo gap at the four markers of the target: how far the two cameras' lines of sight pass each other."),
+        gapBars,
+        el(
+          "p",
+          {},
+          `These ${inputCount} numbers are all the classifier is given. Such a survey is simulated and is not a routine QA test.`,
         ),
       ),
     ),
   );
 
-  // ------------------------------------------------------------ classifier
+  // ------------------------------------------------------------ recorded explanation
 
-  const answerBody = el("div", { class: "answer-body" });
-  const answerPanel = el(
-    "section",
-    { class: "instrument answer-panel", "aria-labelledby": "answer-heading" },
-    el(
-      "header",
-      { class: "instrument-head" },
-      el("h2", { id: "answer-heading" }, "The classifier's answer"),
-      el(
-        "p",
-        {},
-        `A small neural network reads the survey (${inputCount} numbers) and names one of `,
-        String(model.class_count),
-        ` classes: no fault, or one of the ${meta.faults.length} faults.`,
-      ),
-    ),
-    el(
-      "div",
-      { class: "answer-grid" },
-      answerBody,
-      el(
-      "aside",
-      { class: "evidence" },
-      el("h3", {}, "One answer is an example. The evidence is the held-out test."),
-      el(
-        "p",
-        {},
-        "On ",
-        count(model.exact.total),
-        " simulated surveys it never saw, this network names the exact fault in ",
-        b(pctInterval(model.exact)),
-        " and the fault or the other member of a pair it confuses in ",
-        b(pctInterval(model.group)),
-        ". It answers ",
-        b(pct(model.answered.value)),
-        " of them and leaves ",
-        b(pct(model.no_fault_unanswered.value)),
-        " of fault-free machines without an answer. ",
-        el("a", { href: "#classifier" }, "Judge the classifier"),
-        ".",
-      ),
-    ),
-    ),
-  );
-
-  // ------------------------------------------------------------ assistant
-
-  const assistantBody = el("div", { class: "assistant-body" });
+  const assistantBody = el("div", { class: "explanation" });
   const assistantPanel = el(
-    "section",
-    { class: "instrument assistant-panel", "aria-labelledby": "assistant-heading" },
-    el(
-      "header",
-      { class: "instrument-head" },
-      el("h2", { id: "assistant-heading" }, "A language model explains this machine"),
-    ),
+    "details",
+    { class: "below" },
+    el("summary", {}, "A language model's recorded explanation of this machine"),
     assistantBody,
   );
 
-  const bench = el(
-    "div",
-    { class: "bench" },
-    controlBar,
-    faultExplanation,
-    filmsPanel,
-    testsPanel,
-    surveyPanel,
-    answerPanel,
-    assistantPanel,
-    el("p", { class: "fine" }, scenarios.scheme),
-  );
   root.append(
-    el(
-      "header",
-      { class: "view-head" },
-      el(
-        "p",
-        { class: "lead" },
-        "This is a simulated robotic radiosurgery machine with its five routine QA tests and a fault classifier. ",
-        "Pick a broken part, move its size, and watch what the tests and the classifier do. The six prepared machines are the place to start.",
-      ),
-    ),
-    el("div", { class: "break-layout" }, rail, bench),
+    el("h1", { class: "visually-hidden" }, "Break the machine"),
+    controls,
+    verdict,
+    el("div", { class: "columns" }, dosePanel, testsPanel, answerPanel),
+    surveyPanel,
+    assistantPanel,
   );
 
   // ------------------------------------------------------------ drawing
 
-  // What the canvases currently show; eased toward the selected scenario.
+  // What the canvases currently show; eased toward the selected machine.
   const shown = { films: null, offsets: null, beam: null, laser: null, passed: true };
   let planned = null;
   let animation = 0;
@@ -540,28 +376,16 @@ export function createBreakView(root, data, state, api) {
   function drawAll() {
     if (!shown.films || !planned) return;
     for (const plane of planes) {
-      const axes = plane.name === "axial" ? ["x", "z"] : ["y", "z"];
-      const centre = plane.planned_centroid_uv_mm;
-      const offset = shown.offsets[plane.name];
-      drawFilm(filmCanvases[`${plane.name}-plan`], planned[plane.name], {
+      drawFilm(filmCanvases[plane.name], shown.films[plane.name], {
         encoding,
-        axes,
-        planned: centre,
-        delivered: null,
-        levels: blurLevels,
-      });
-      drawFilm(filmCanvases[`${plane.name}-delivered`], shown.films[plane.name], {
-        encoding,
-        axes,
-        planned: centre,
-        delivered: [centre[0] + offset[0], centre[1] + offset[1]],
-        levels: blurLevels,
+        level: outlineLevel,
+        plan: planned[plane.name],
+        planned: plane.planned_centroid_uv_mm,
       });
       drawLoupe(loupeCanvases[plane.name], {
-        offset,
+        offset: shown.offsets[plane.name],
         tolerance,
         passed: shown.passed,
-        axes,
       });
     }
     drawSky(skyCanvases.beam, shown.beam, { disc, ringed: ballNodes, picked: picked.beam });
@@ -616,8 +440,9 @@ export function createBreakView(root, data, state, api) {
       }
       file = scenario.fault ? await data.loadFilms(scenario.fault) : noFault;
     } catch (error) {
+      if (request !== requestNumber) return;
       filmProblem.hidden = false;
-      filmProblem.textContent = `The films of this scenario could not be loaded (${error.message}).`;
+      filmProblem.textContent = `The films of this machine could not be loaded (${error.message}). Reload the page.`;
       return;
     }
     if (request !== requestNumber) return;
@@ -637,216 +462,140 @@ export function createBreakView(root, data, state, api) {
     });
   }
 
-  // ------------------------------------------------------------ text panels
+  // ------------------------------------------------------------ text
 
-  function renderControlBar(scenario) {
+  function renderControls(scenario) {
     const fault = scenario.fault ? faultByKey.get(scenario.fault) : null;
-    faultTitle.textContent = fault ? fault.label : meta.no_fault.label;
-    faultTechnical.textContent = fault
-      ? `Technical name: ${fault.technical}. One example machine, seed ${scenarios.seed}.`
-      : `One example machine, seed ${scenarios.seed}.`;
-    faultExplanation.textContent = fault ? fault.explanation : meta.no_fault.explanation;
-    slider.disabled = !fault;
+    partSelect.value = scenario.fault || "no_fault";
+    sizeSlider.disabled = !fault;
     if (fault) {
-      slider.value = String(scenario.step);
-      slider.setAttribute("aria-valuetext", magnitudeText(scenario.magnitude, fault.unit));
-      sliderValue.textContent = magnitudeText(scenario.magnitude, fault.unit);
-      sliderRange.textContent = `From ${magnitudeText(fault.magnitudes[1], fault.unit)} to ${magnitudeText(
+      const text = magnitudeText(scenario.magnitude, fault.unit);
+      sizeSlider.value = String(scenario.step);
+      sizeSlider.setAttribute("aria-valuetext", text);
+      sizeSlider.title = `${magnitudeText(fault.magnitudes[1], fault.unit)} to ${magnitudeText(
         fault.max_magnitude,
         fault.unit,
-      )} in ten steps. Unit: ${fault.unit_wording}.`;
+      )}, in ${fault.unit_wording}`;
+      sizeValue.textContent = text;
+      sizeValue.title = fault.unit_wording;
     } else {
-      sliderValue.textContent = "none";
-      sliderRange.textContent = "Nothing is broken. Pick a fault to set its size.";
+      sizeSlider.value = "1";
+      sizeSlider.removeAttribute("aria-valuetext");
+      sizeSlider.removeAttribute("title");
+      sizeValue.textContent = "none";
+      sizeValue.removeAttribute("title");
     }
-
-    const e2e = scenario.end_to_end;
-    const failedCount = scenario.failed_tests.length;
-    const verdict = scenario.classifier ? VERDICTS[scenario.classifier.verdict] : null;
-    const testCount = scenario.qa.length;
-    summary.replaceChildren(
-      el(
-        "div",
-        { class: "summary-cell" },
-        el("span", { class: "summary-label" }, "Dose centre off plan"),
-        el(
-          "span",
-          { class: "summary-value" },
-          e2e.readable ? mm(e2e.total_mm) : "unreadable",
-          " ",
-          stamp(e2e.passed),
-        ),
-      ),
-      el(
-        "div",
-        { class: "summary-cell" },
-        el("span", { class: "summary-label" }, "Routine tests"),
-        el(
-          "span",
-          { class: "summary-value" },
-          failedCount ? `${failedCount} of ${testCount} fail` : `all ${testCount} pass`,
-          " ",
-          el(
-            "span",
-            { class: "pips", "aria-hidden": "true" },
-            scenario.qa.map((reading) => el("span", { class: `pip pip-${reading.passed ? "pass" : "fail"}` })),
-          ),
-        ),
-      ),
-      el(
-        "div",
-        { class: "summary-cell" },
-        el("span", { class: "summary-label" }, "Classifier"),
-        el(
-          "span",
-          { class: "summary-value" },
-          verdict ? el("span", { class: `stamp stamp-${verdict.kind}` }, verdict.label) : "no survey",
-        ),
-      ),
-    );
+    for (const anchor of tryLinks) {
+      if (anchor.dataset.scenario === scenario.id) anchor.setAttribute("aria-current", "true");
+      else anchor.removeAttribute("aria-current");
+    }
   }
 
-  function renderReadouts(scenario) {
+  /** The three sentences of the result, from the data of one machine. */
+  function verdictSentences(scenario) {
+    const e2e = scenario.end_to_end;
+    const dose = !e2e.readable
+      ? "The films could not be read."
+      : `The dose lands ${mm(e2e.total_mm)} off plan, ${e2e.passed ? "within tolerance" : "out of tolerance"}.`;
+
+    const failed = scenario.failed_tests.length;
+    let tests;
+    if (!scenario.fault) {
+      tests = failed === 0 ? `All ${testCount} tests pass.` : `${failed} of ${testCount} tests ${failed === 1 ? "fails" : "fail"} all the same.`;
+    } else if (failed === 0) {
+      tests = `None of the ${testCount} tests catches it.`;
+    } else if (failed === testCount) {
+      tests = `All ${testCount} tests catch it.`;
+    } else {
+      tests = `${failed} of ${testCount} tests ${failed === 1 ? "catches" : "catch"} it.`;
+    }
+
+    const answer = scenario.classifier;
+    let classifier;
+    if (!answer) {
+      classifier = "The classifier was not asked.";
+    } else if (answer.verdict === "no_answer") {
+      classifier = "The classifier gives no answer.";
+    } else if (answer.verdict === "right") {
+      classifier = scenario.fault ? "The classifier names the right fault." : "The classifier finds no fault.";
+    } else if (answer.verdict === "same_group") {
+      classifier = "The classifier names its look-alike.";
+    } else if (answer.top[0].key === "no_fault") {
+      classifier = "The classifier wrongly finds no fault.";
+    } else {
+      classifier = scenario.fault ? "The classifier names the wrong fault." : "The classifier names a fault that is not there.";
+    }
+    return [dose, tests, classifier];
+  }
+
+  function renderVerdict(scenario) {
+    verdict.replaceChildren(mark(scenario.end_to_end.passed ? "pass" : "fail"), " ", verdictSentences(scenario).join(" "));
+  }
+
+  function renderDose(scenario) {
     const e2e = scenario.end_to_end;
     if (!e2e.readable) {
-      offsetReadout.replaceChildren(el("p", {}, "The films could not be read."));
-      blurReadout.replaceChildren();
+      doseLines.replaceChildren();
       return;
     }
-    offsetReadout.replaceChildren(
-      el("span", { class: "readout-label" }, "Dose centre off plan"),
-      el("span", { class: "readout-value" }, fixed2(e2e.total_mm), el("span", { class: "unit" }, " mm")),
-      stamp(e2e.passed),
-      el(
-        "span",
-        { class: "readout-detail" },
-        `tolerance ${mm(e2e.tolerance_mm)} \u00b7 x ${signed(e2e.offset_mm[0])}, y ${signed(e2e.offset_mm[1])}, z ${signed(
-          e2e.offset_mm[2],
-        )} mm`,
-      ),
-    );
-    const rise = e2e.blur_mm - e2e.planned_blur_mm;
-    blurReadout.replaceChildren(
-      el("span", { class: "readout-label" }, "Width of the dose edge (blur)"),
-      el("span", { class: "readout-value" }, fixed2(e2e.blur_mm), el("span", { class: "unit" }, " mm")),
-      el(
-        "span",
-        { class: "readout-detail" },
-        `plan ${mm(e2e.planned_blur_mm)} \u00b7 ${signed(rise)} mm \u00b7 measured between the ${levelWords[0]} and the ${levelWords[1]} isodose lines`,
-      ),
+    doseLines.replaceChildren(
+      el("dt", {}, "Off plan"),
+      el("dd", {}, el("b", {}, mm(e2e.total_mm)), ` limit ${mm(e2e.tolerance_mm)}`),
+      el("dt", {}, "Edge width"),
+      el("dd", {}, el("b", {}, mm(e2e.blur_mm)), ` planned ${mm(e2e.planned_blur_mm)}`),
     );
   }
 
-  function fixed2(value) {
-    return value.toFixed(2);
-  }
-
-  function coverageLine(scenario, testIndex) {
+  /** How often a test fails over many machines with this part at this size. */
+  function manyMachines(scenario, testIndex) {
     const trials = coverage.trial_counts[testIndex];
     if (!scenario.fault) {
-      return {
-        share: 0,
-        text: [
-          "Without a fault it failed on ",
-          b(`${coverage.false_alarm.count[testIndex]} of ${trials}`),
-          ` simulated machines (false-alarm rate below ${pct(coverage.false_alarm.upper_bound[testIndex])}).`,
-        ],
-      };
+      return `With nothing broken it fails on ${coverage.false_alarm.count[testIndex]} of ${trials} simulated machines.`;
     }
-    const row = coverageByKey.get(scenario.fault);
-    const failed = row.failed[scenario.step][testIndex];
-    const share = row.probability[scenario.step][testIndex];
-    const low = row.low[scenario.step][testIndex];
-    const high = row.high[scenario.step][testIndex];
-    return {
-      share,
-      text: [
-        "Over many machines with this fault at this size it fails on ",
-        b(`${failed} of ${trials}`),
-        ` (${pct(share)}, interval ${pct(low)} to ${pct(high)}).`,
-      ],
-    };
+    const failed = coverageByKey.get(scenario.fault).failed[scenario.step][testIndex];
+    return `With this fault at this size it fails on ${failed} of ${trials} simulated machines.`;
   }
 
   function renderTests(scenario) {
-    testsGrid.replaceChildren(
+    testRows.replaceChildren(
       ...meta.tests.map((test, index) => {
         const reading = scenario.qa[index];
-        const used = reading.readable ? toleranceUsed(reading, test) : GAUGE_SPAN;
-        const width = clamp(used / GAUGE_SPAN, 0, 1) * 100;
-        const preferred = test.settings.preferred_mm;
-        const line = coverageLine(scenario, index);
-        const reliably = line.share >= coverage.detection_level;
         const digits = test.unit === "%" ? 1 : 2;
-        const extras = [];
-        if (reading.rms_mm !== null) {
-          extras.push(
-            `Largest miss of a node. RMS (root mean square, a typical size of all the misses): ${mm(
-              reading.rms_mm,
-            )}, limit ${mm(reading.rms_tolerance_mm)}.`,
-          );
-        }
-        if (preferred !== undefined && reading.within_preferred !== null) {
-          extras.push(
-            reading.within_preferred
-              ? `Within the preferred level of ${mm(preferred, 1)}.`
-              : `Outside the preferred level of ${mm(preferred, 1)}.`,
-          );
-        }
+        const limit = `${trim(reading.tolerance)}\u00a0${reading.unit}`;
+        const above = test.passes === "above";
         return el(
-          "article",
-          { class: `test test-${reading.passed ? "pass" : "fail"}` },
+          "li",
+          { title: above ? `Passes above ${limit}` : `Passes below ${limit}` },
+          mark(reading.passed ? "pass" : "fail"),
+          el("span", {}, test.label, el("span", { class: "quiet" }, ` ${frequency(test)}`)),
           el(
-            "header",
-            {},
-            el("span", { class: "chip" }, frequency(test)),
-            el("h3", {}, test.label),
-            el("p", { class: "tech" }, technicalName(test)),
-          ),
-          el(
-            "div",
-            { class: "reading" },
-            el(
-              "span",
-              { class: "reading-value" },
-              reading.readable ? reading.value.toFixed(digits) : "unreadable",
-              reading.readable ? el("span", { class: "unit" }, ` ${reading.unit}`) : null,
-            ),
-            stamp(reading.passed),
-          ),
-          el(
-            "div",
-            { class: "gauge", "aria-hidden": "true" },
-            el("span", { class: "gauge-fill", style: `width:${width.toFixed(1)}%` }),
-            used > GAUGE_SPAN ? el("span", { class: "gauge-over" }) : null,
-            preferred !== undefined
-              ? el("span", {
-                  class: "gauge-preferred",
-                  style: `left:${((preferred / reading.tolerance / GAUGE_SPAN) * 100).toFixed(1)}%`,
-                })
-              : null,
-            el("span", { class: "gauge-limit", style: `left:${(100 / GAUGE_SPAN).toFixed(1)}%` }),
-          ),
-          el(
-            "p",
-            { class: "limit" },
-            test.passes === "above"
-              ? `passes above ${trim(reading.tolerance)} ${reading.unit}; the bar shows the shortfall from 100 %`
-              : `passes below ${mm(reading.tolerance)}`,
-          ),
-          el("p", { class: "what" }, sentenceCase(testDescription(test)), extras.length ? ` ${extras.join(" ")}` : ""),
-          el(
-            "div",
-            { class: `catch catch-${reliably ? "yes" : "no"}` },
-            el(
-              "span",
-              { class: "meter", "aria-hidden": "true" },
-              el("span", { class: "meter-fill", style: `width:${(line.share * 100).toFixed(1)}%` }),
-              el("span", { class: "meter-level", style: `left:${coverage.detection_level * 100}%` }),
-            ),
-            el("p", {}, line.text),
+            "span",
+            { class: "test-reading" },
+            el("b", {}, reading.readable ? `${reading.value.toFixed(digits)}\u00a0${reading.unit}` : "unreadable"),
+            el("span", { class: "quiet" }, above ? ` needs over ${limit}` : ` limit ${limit}`),
           ),
         );
+      }),
+    );
+    testNotes.replaceChildren(
+      ...meta.tests.flatMap((test, index) => {
+        const reading = scenario.qa[index];
+        const preferred = test.settings.preferred_mm;
+        return [
+          el("dt", {}, `${test.label}, ${frequency(test)}`),
+          el(
+            "dd",
+            {},
+            el("p", {}, TEST_WORDS[test.key] || test.explanation),
+            reading.rms_mm !== null
+              ? el("p", {}, `The typical miss (RMS) is ${mm(reading.rms_mm)}, with a limit of ${mm(reading.rms_tolerance_mm)}.`)
+              : null,
+            preferred !== undefined && reading.within_preferred !== null
+              ? el("p", {}, `${reading.within_preferred ? "Within" : "Outside"} the preferred level of ${mm(preferred, 1)}.`)
+              : null,
+            el("p", {}, manyMachines(scenario, index)),
+          ),
+        ];
       }),
     );
   }
@@ -858,30 +607,23 @@ export function createBreakView(root, data, state, api) {
         return el(
           "div",
           { class: "gap" },
-          el("span", { class: "gap-name" }, `marker ${index + 1}`),
+          el("span", {}, `Marker ${index + 1}`),
           el(
             "span",
             { class: "gap-track", "aria-hidden": "true" },
-            el("span", {
-              class: "gap-fill",
-              style: gap >= 0 ? `left:50%;width:${width}%` : `right:50%;width:${width}%`,
-            }),
+            el("span", { style: gap >= 0 ? `left:50%;width:${width}%` : `right:50%;width:${width}%` }),
           ),
-          el("span", { class: "gap-value" }, signed(gap, 3)),
+          el("span", { class: "gap-value" }, `${signed(gap, 3)}\u00a0mm`),
         );
       }),
     );
   }
 
   function describeNode(kind, node, scenario) {
-    if (node === null) {
-      return kind === "beam"
-        ? "Move the pointer over a node, or select the map and press the arrow keys, to read its miss."
-        : "The laser does not use the cameras, so imaging faults leave this map as it is. The arrow keys read its nodes as well.";
-    }
+    if (node === null) return "Point at a position, or select the map and press the arrow keys.";
     const values = scenario.survey[kind];
     const size = Math.hypot(values[2 * node], values[2 * node + 1]) * missStep;
-    return `Node ${node + 1} of ${meta.nodes.count}: misses by ${mm(size)}.`;
+    return `Position ${node + 1} of ${meta.nodes.count}: misses by ${mm(size)}.`;
   }
 
   function renderSkyNotes(scenario) {
@@ -891,102 +633,45 @@ export function createBreakView(root, data, state, api) {
   function renderAnswer(scenario) {
     const answer = scenario.classifier;
     if (!answer) {
-      answerBody.replaceChildren(el("p", {}, "This scenario has no survey, so the classifier was not asked."));
+      answerBody.replaceChildren(el("p", {}, "This machine has no survey, so the classifier was not asked."));
       return;
     }
-    const verdict = VERDICTS[answer.verdict];
+    const kind = VERDICTS[answer.verdict];
     const first = answer.top[0];
     const others = answer.group.slice(1).map(labelOf);
-    const sentence = {
-      right: [`It names the fault that was injected: ${labelOf(answer.injected)}.`],
-      same_group: [
-        `It names \u201c${labelOf(first.key)}\u201d. The injected fault is \u201c${labelOf(
-          answer.injected,
-        )}\u201d, the other member of a pair that this network confuses.`,
-      ],
-      wrong: [`It names \u201c${labelOf(first.key)}\u201d. The injected fault is \u201c${labelOf(answer.injected)}\u201d.`],
-      no_answer: [
-        `It declines to answer. Its most probable class is \u201c${labelOf(first.key)}\u201d; the injected one is \u201c${labelOf(
-          answer.injected,
-        )}\u201d.`,
-      ],
-    }[answer.verdict];
-
-    const notes = [];
-    if (others.length) {
-      notes.push(
-        el(
-          "p",
-          { class: "note" },
-          "This network does not reliably tell its answer apart from: ",
-          others.join(", "),
-          ". Together they have a probability of ",
-          b(pct(answer.group_probability)),
-          ", so read the answer as one of these.",
-        ),
-      );
-    }
-    notes.push(
-      el(
-        "p",
-        { class: "note" },
-        answer.abstains
-          ? [
-              "Why it declines: the probability of its answer",
-              others.length ? " and the fault it confuses with it" : "",
-              " is ",
-              b(pct(answer.group_probability)),
-              ", below the ",
-              b(pct(scenarios.classifier.answer_threshold)),
-              ` it needs. That level was set on validation data so that ${pct(
-                data.classifier.abstention.target_accuracy,
-                0,
-              )} of the answers there name the right fault or pair; the target was fixed before the run.`,
-            ]
-          : [
-              "It answers because that probability, ",
-              b(pct(answer.group_probability)),
-              ", reaches the ",
-              b(pct(scenarios.classifier.answer_threshold)),
-              " it needs. Below that level it declines.",
-            ],
-      ),
-    );
-    if (!answer.within_training_range) {
-      notes.push(
-        el(
-          "p",
-          { class: "note note-warn" },
-          `This fault is at ${pct(scenario.magnitude / faultByKey.get(scenario.fault).max_magnitude, 0)} of its range. The network was trained on faults from ${pct(
-            scenarios.classifier.lower_fraction,
-            0,
-          )} of the range upward, so this size is outside what it has seen.`,
-        ),
-      );
+    const real = scenario.fault ? `The real fault: ${labelOf(answer.injected)}.` : "Nothing is broken.";
+    let judgement;
+    if (answer.verdict === "no_answer") {
+      judgement = `${others.length ? "Its best guess and its look-alike together reach" : "Its best guess reaches"} ${pct(
+        answer.group_probability,
+      )}. It answers from ${pct(scenarios.classifier.answer_threshold)}.`;
+    } else if (answer.verdict === "right") {
+      judgement = !scenario.fault
+        ? "Nothing is broken."
+        : others.length
+          ? `It names the broken part, but cannot reliably tell it from \u201c${others.join("\u201d or \u201c")}\u201d.`
+          : "It names the broken part.";
+    } else if (answer.verdict === "same_group") {
+      judgement = `It names the look-alike. ${real}`;
+    } else {
+      judgement = real;
     }
 
+    const untrained = el("p", { class: "quiet" }, "This size is at or below the smallest the classifier was trained on.");
+    untrained.hidden = answer.within_training_range;
     answerBody.replaceChildren(
-      el(
-        "div",
-        { class: "verdict" },
-        el("span", { class: `stamp stamp-large stamp-${verdict.kind}` }, verdict.label),
-        el("p", {}, sentence),
-      ),
+      el("p", { class: "answer-name" }, answer.abstains ? "No answer" : labelOf(first.key)),
+      el("p", {}, mark(kind.kind, kind.label), " ", judgement),
+      untrained,
       el(
         "ol",
         { class: "candidates" },
         answer.top.map((candidate) =>
           el(
             "li",
-            { class: candidate.key === answer.injected ? "candidate is-true" : "candidate" },
-            el(
-              "span",
-              { class: "candidate-name" },
-              labelOf(candidate.key),
-              el("span", { class: "tech" }, ` ${technicalOf(candidate.key)}`),
-              candidate.key === answer.injected ? el("span", { class: "tag" }, "injected") : null,
-            ),
-            el("span", { class: "candidate-value" }, pct(candidate.probability)),
+            {},
+            el("span", {}, labelOf(candidate.key)),
+            el("span", {}, pct(candidate.probability)),
             el(
               "span",
               { class: "candidate-bar", "aria-hidden": "true" },
@@ -995,7 +680,6 @@ export function createBreakView(root, data, state, api) {
           ),
         ),
       ),
-      ...notes,
     );
   }
 
@@ -1072,74 +756,34 @@ export function createBreakView(root, data, state, api) {
 
   function renderAssistant(scenario) {
     const entry = recorded.find((item) => item.scenario === scenario.id);
-    const jumps = recorded
-      .filter((item) => item.scenario !== scenario.id)
-      .map((item) =>
-        el(
-          "button",
-          { type: "button", class: "jump", onclick: () => select(item.scenario) },
-          item.title,
-        ),
-      );
-    const provenance = [
-      "The explanations were recorded ahead of time through the project's own code and are not generated live on this page. ",
-      "They are the second recording; the first was discarded, and ",
-      el("a", { href: "#trust" }, "Trust and limits"),
-      " says why.",
-    ];
-    if (entry) {
-      assistantBody.replaceChildren(
-        el(
-          "p",
-          { class: "recorded-label" },
-          "Recorded answer of the language model ",
-          el("code", {}, entry.model),
-          `, recorded on ${entry.recorded_on}. `,
-          provenance,
-          ` The model was given the numbers of this machine as one document and the question \u201c${entry.question}\u201d`,
-        ),
-        el("blockquote", { class: "recorded" }, recordedText(entry.answer)),
-        reviewNote(scenario),
-        jumps.length
-          ? el("div", { class: "jumps" }, el("span", {}, "Other machines with a recorded explanation:"), jumps)
-          : null,
-      );
-    } else if (recorded.length) {
-      assistantBody.replaceChildren(
-        el(
-          "p",
-          {},
-          "No explanation was recorded for this machine. Recorded explanations exist for ",
-          String(recorded.length),
-          recorded.length === 1 ? " machine. " : " machines. ",
-          provenance,
-        ),
-        el("div", { class: "jumps" }, el("span", {}, "Jump to one:"), jumps),
-      );
-    } else {
-      assistantBody.replaceChildren(
-        el(
-          "p",
-          {},
-          "The local dashboard has an optional assistant that explains a machine's results in plain language. ",
-          "Its answers for the six starting machines are meant to appear here as recorded text, with the model name and the recording date. ",
-          "None has been recorded in this copy of the data, and this page never calls a language model.",
-        ),
-      );
+    assistantPanel.hidden = !entry;
+    if (!entry) {
+      assistantBody.replaceChildren();
+      return;
     }
-  }
-
-  function renderSelection(scenario) {
-    for (const [key, button] of faultButtons) {
-      const active = key === (scenario.fault || "no_fault");
-      button.classList.toggle("is-active", active);
-      button.setAttribute("aria-pressed", String(active));
-    }
-    scenarios.stories.forEach((story, index) => {
-      const active = story.scenario === scenario.id;
-      storyButtons[index].classList.toggle("is-active", active);
-      storyButtons[index].setAttribute("aria-pressed", String(active));
-    });
+    assistantBody.replaceChildren(
+      el(
+        "p",
+        {},
+        "Recorded answer of the language model ",
+        el("b", {}, entry.model),
+        `, recorded on ${entry.recorded_on}.`,
+      ),
+      el(
+        "p",
+        { class: "quiet" },
+        "Recorded ahead of time; this page never calls a language model. This is the second recording, and ",
+        el("a", { href: "#trust" }, "Trust and limits"),
+        " says why the first was discarded.",
+      ),
+      el(
+        "p",
+        { class: "quiet" },
+        `The model was given the numbers of this machine as one document and the question \u201c${entry.question}\u201d`,
+      ),
+      el("blockquote", { class: "recorded" }, recordedText(entry.answer)),
+      reviewNote(scenario),
+    );
   }
 
   function select(id) {
@@ -1148,9 +792,9 @@ export function createBreakView(root, data, state, api) {
     current = scenario;
     state.scenario = id;
     picked = { beam: null, laser: null };
-    renderSelection(scenario);
-    renderControlBar(scenario);
-    renderReadouts(scenario);
+    renderControls(scenario);
+    renderVerdict(scenario);
+    renderDose(scenario);
     renderTests(scenario);
     renderGaps(scenario);
     renderSkyNotes(scenario);
@@ -1158,14 +802,6 @@ export function createBreakView(root, data, state, api) {
     renderAssistant(scenario);
     showCanvases(scenario);
     api.changed();
-  }
-
-  // A machine picked from the list. On a narrow screen the list lies above
-  // the instruments, so the page moves to the result of the pick.
-  function pick(id) {
-    select(id);
-    if (window.matchMedia(WIDE_LAYOUT).matches) return;
-    controlBar.scrollIntoView({ block: "start", behavior: reducedMotion() ? "auto" : "smooth" });
   }
 
   for (const kind of ["beam", "laser"]) {
@@ -1182,7 +818,7 @@ export function createBreakView(root, data, state, api) {
       renderSkyNotes(current);
       drawAll();
     });
-    // The same readout by keyboard: the arrow keys step through the nodes.
+    // The same readout by keyboard: the arrow keys step through the positions.
     canvas.addEventListener("keydown", (event) => {
       const last = meta.nodes.count - 1;
       const steps = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
@@ -1206,7 +842,9 @@ export function createBreakView(root, data, state, api) {
     });
   }
 
-  onResize(filmsPanel, drawAll);
+  // The canvases are drawn again when their size changes, which includes
+  // the node maps becoming visible when their section is opened.
+  onResize(dosePanel, drawAll);
   onResize(surveyPanel, drawAll);
   onThemeChange(drawAll);
   select(current.id);

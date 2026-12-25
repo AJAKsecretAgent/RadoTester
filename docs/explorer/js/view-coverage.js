@@ -1,4 +1,4 @@
-// View 2, "What the tests catch": the fault-by-test matrix of the coverage
+// View 2, "What the tests catch": the fault-by-test table of the coverage
 // study, the detection curve of the selected cell, and the findings.
 
 import {
@@ -12,7 +12,6 @@ import {
   pct,
   responsive,
   svg,
-  technicalName,
   trim,
   withTip,
 } from "./util.js";
@@ -104,11 +103,7 @@ export function createCoverageView(root, data, state, api) {
   const body = el("tbody", {});
   for (const group of FAULT_GROUPS) {
     body.append(
-      el(
-        "tr",
-        { class: "group-row" },
-        el("th", { colspan: String(tests.length + 2), scope: "colgroup" }, group.name, el("span", { class: "hint" }, ` ${group.hint}`)),
-      ),
+      el("tr", { class: "group-row" }, el("th", { colspan: String(tests.length + 2), scope: "colgroup" }, group.name)),
     );
     for (const key of group.keys) {
       const row = rows.get(key);
@@ -116,18 +111,13 @@ export function createCoverageView(root, data, state, api) {
       const rowNumber = orderedKeys.indexOf(key);
       const days =
         row.days_at_largest === null
-          ? `none reaches ${levelText}`
+          ? "not caught"
           : `${trim(row.days_at_largest)} ${row.days_at_largest === 1 ? "day" : "days"}`;
       body.append(
         el(
           "tr",
           {},
-          el(
-            "th",
-            { scope: "row" },
-            el("span", { class: "row-label" }, fault.label),
-            el("span", { class: "tech" }, `${fault.technical}, up to ${magnitudeText(fault.max_magnitude, fault.unit)}`),
-          ),
+          el("th", { scope: "row" }, fault.label),
           tests.map((test, column) => {
             const summary = cellSummary(row, column);
             const start = summary.kind === "caught" ? (summary.from / fault.max_magnitude) * 100 : 100;
@@ -166,10 +156,8 @@ export function createCoverageView(root, data, state, api) {
 
   const matrixKey = el(
     "p",
-    { class: "fine", id: "matrix-key" },
-    `A size: the smallest size of the fault that the test fails on at least ${levelText} of its simulated machines; the bar under it marks that part of the fault's range. `,
-    `Hatched: the test stays below ${levelText} over the whole range, and the cell gives the largest share it reaches. `,
-    "A dash: the test fails on no machine at any size tried. An asterisk: not decided by this number of trials.",
+    { class: "caption", id: "matrix-key" },
+    "Number: smallest size caught. Hatched: not reliably caught. Dash: never fails. Asterisk: too close to call.",
   );
   const matrix = el(
     "table",
@@ -181,16 +169,8 @@ export function createCoverageView(root, data, state, api) {
         "tr",
         {},
         el("th", { scope: "col" }, "Fault"),
-        tests.map((test, column) =>
-          el(
-            "th",
-            { scope: "col" },
-            el("span", { class: "chip" }, frequency(test)),
-            el("span", { class: "col-label" }, test.label),
-            el("span", { class: "tech" }, `${technicalName(test)} \u00b7 ${coverage.trial_counts[column]} machines`),
-          ),
-        ),
-        el("th", { scope: "col" }, el("span", { class: "col-label" }, "Time to detection"), el("span", { class: "tech" }, "at the largest size")),
+        tests.map((test) => el("th", { scope: "col" }, test.label, el("span", { class: "quiet" }, ` ${frequency(test)}`))),
+        el("th", { scope: "col" }, "Days until caught"),
       ),
     ),
     body,
@@ -199,10 +179,10 @@ export function createCoverageView(root, data, state, api) {
   // ------------------------------------------------------------ detail
 
   const detailTitle = el("h2", { id: "curve-heading" });
-  const detailText = el("div", { class: "detail-text" });
+  const detailText = el("p", { "aria-live": "polite" });
   const chartHost = el("div", { class: "chart-host" });
   const curveKey = el("ul", { class: "legend" });
-  const slipText = el("div", { class: "detail-text" });
+  const moreText = el("div", { class: "stack" });
 
   function curveChart(width) {
     const row = rows.get(selected.fault);
@@ -250,7 +230,7 @@ export function createCoverageView(root, data, state, api) {
     // The detection level.
     chart.append(
       svg("line", { class: "threshold", x1: MARGIN.left, x2: width - MARGIN.right, y1: y(level), y2: y(level) }),
-      svg("text", { class: "threshold-label", x: MARGIN.left + 6, y: y(level) + 14 }, `${levelText} detection level`),
+      svg("text", { class: "threshold-label", x: MARGIN.left + 6, y: y(level) + 14 }, `caught from ${levelText}`),
     );
 
     // Interval band, line and points.
@@ -330,75 +310,31 @@ export function createCoverageView(root, data, state, api) {
     const trials = coverage.trial_counts[column];
     const smallest = row.smallest_detectable[column];
     const highest = row.highest_probability[column];
-    const undecided = row.undecided[column];
-    detailTitle.textContent = `${fault.label} against the ${test.label.toLowerCase()}`;
+    const closeCall = row.undecided[column] ? " Too close to call: another run could change this." : "";
+    detailTitle.textContent = `${fault.label}: ${test.label.toLowerCase()}`;
 
-    const sentences = [];
     if (smallest !== null) {
       const step = row.magnitudes.findIndex((value) => Math.abs(value - smallest) < 1e-9);
-      sentences.push(
-        el(
-          "p",
-          {},
-          `The ${test.label.toLowerCase()} (${technicalName(test).toLowerCase()}, ${frequency(test)}) fails on at least ${levelText} of its ${trials} simulated machines once this fault reaches `,
-          b(magnitudeText(smallest, row.unit)),
-          ": ",
-          b(`${row.failed[step][column]} of ${trials}`),
-          ` at that size (${pct(row.probability[step][column])}).`,
-          undecided
-            ? ` The interval of the share at that size or at the step below it contains ${levelText}, so another run could move this entry.`
-            : "",
-        ),
+      detailText.replaceChildren(
+        "Caught from ",
+        b(magnitudeText(smallest, row.unit)),
+        ": it fails on ",
+        b(`${row.failed[step][column]} of ${trials}`),
+        ` simulated machines there (${pct(row.probability[step][column])}).`,
+        closeCall,
       );
     } else if (highest > 0) {
       const step = row.probability.findIndex((shares) => shares[column] === highest);
-      sentences.push(
-        el(
-          "p",
-          {},
-          `The ${test.label.toLowerCase()} (${technicalName(test).toLowerCase()}, ${frequency(test)}) stays below the ${levelText} level for this fault at every size tried. At most it fails on `,
-          b(`${row.failed[step][column]} of ${trials}`),
-          ` simulated machines (${pct(highest)}), at ${magnitudeText(row.magnitudes[step], row.unit)}.`,
-          undecided ? ` The interval of that share contains ${levelText}, so this entry is not decided.` : "",
-        ),
+      detailText.replaceChildren(
+        "Not reliably caught: at most it fails on ",
+        b(`${row.failed[step][column]} of ${trials}`),
+        ` simulated machines (${pct(highest)}), at ${magnitudeText(row.magnitudes[step], row.unit)}.`,
+        closeCall,
       );
     } else {
-      sentences.push(
-        el(
-          "p",
-          {},
-          `The ${test.label.toLowerCase()} (${technicalName(test).toLowerCase()}, ${frequency(test)}) fails on none of its ${trials} simulated machines at any size of this fault.`,
-        ),
-      );
+      detailText.replaceChildren(`It fails on none of its ${trials} simulated machines at any size.`);
     }
 
-    if (row.days_at_largest === null) {
-      sentences.push(
-        el(
-          "p",
-          {},
-          `Time to detection: at the largest size, ${magnitudeText(fault.max_magnitude, row.unit)}, no test reaches ${levelText}, so no time is given.`,
-          row.days_undecided ? " The best entry of this row is not decided." : "",
-        ),
-      );
-    } else {
-      const last = row.probability[row.probability.length - 1];
-      const catching = tests
-        .filter((_, index) => last[index] >= level)
-        .sort((first, second) => first.interval_days - second.interval_days)[0];
-      sentences.push(
-        el(
-          "p",
-          {},
-          `Time to detection at the largest size, ${magnitudeText(fault.max_magnitude, row.unit)}: `,
-          b(`${trim(row.days_at_largest)} ${row.days_at_largest === 1 ? "day" : "days"}`),
-          `. That is the wait until the next run of the most frequent test that catches at least ${levelText} of the occurrences there, the ${catching.label.toLowerCase()}. `,
-          "Occurrences that this test misses can stay unnoticed longer.",
-          row.days_undecided ? " This number rests on an entry that is not decided." : "",
-        ),
-      );
-    }
-    detailText.replaceChildren(...sentences);
     curveKey.replaceChildren(
       el("li", {}, el("span", { class: "key key-circle key-open slot-1" }), "share at one size, with its interval"),
       ...(smallest === null
@@ -413,29 +349,55 @@ export function createCoverageView(root, data, state, api) {
           ]),
     );
 
+    const largest = magnitudeText(fault.max_magnitude, row.unit);
+    const more = [];
+    if (row.days_at_largest === null) {
+      more.push(el("p", {}, `At the largest size, ${largest}, no test reaches ${levelText}, so no time until caught is given.`));
+      if (row.days_undecided) more.push(el("p", {}, "The best entry of this row is too close to call."));
+    } else {
+      const last = row.probability[row.probability.length - 1];
+      const catching = tests
+        .filter((_, index) => last[index] >= level)
+        .sort((first, second) => first.interval_days - second.interval_days)[0];
+      more.push(
+        el(
+          "p",
+          {},
+          `Days until caught at the largest size, ${largest}: `,
+          b(`${trim(row.days_at_largest)} ${row.days_at_largest === 1 ? "day" : "days"}`),
+          `, the wait for the next ${catching.label.toLowerCase()}.`,
+        ),
+        el("p", {}, "Occurrences that this test misses can stay unnoticed longer."),
+      );
+      if (row.days_undecided) more.push(el("p", {}, "This number rests on an entry that is too close to call."));
+    }
     const slip = row.slip;
-    const slipParts = [
+    more.push(
       el(
         "p",
         {},
-        `What passes everything: at ${magnitudeText(slip.magnitude, row.unit)}, the largest size at which no single test reaches ${levelText}${
+        `At ${magnitudeText(slip.magnitude, row.unit)}, the largest size that no single test reliably catches${
           slip.range_end ? " (the end of the range)" : ""
         }, `,
         b(`${slip.passed_count} of ${coverage.paired_trial_count}`),
         " machines pass all five tests.",
-        slip.passed
-          ? [
-              " On those the dose moves ",
-              b(mm(slip.passed.shift_mm)),
-              ` on average (largest ${mm(slip.passed.largest_shift_mm)}), and `,
-              b(`${slip.passed.coverage_loss_points.toFixed(2)} points`),
-              ` of target coverage are lost on average (largest ${slip.passed.largest_coverage_loss_points.toFixed(2)}).`,
-            ]
-          : "",
-        " These are sample values of this run and not bounds.",
       ),
-    ];
-    slipText.replaceChildren(...slipParts);
+    );
+    if (slip.passed) {
+      more.push(
+        el(
+          "p",
+          {},
+          "On those the dose moves ",
+          b(mm(slip.passed.shift_mm)),
+          ` on average (largest ${mm(slip.passed.largest_shift_mm)}) and loses `,
+          b(`${slip.passed.coverage_loss_points.toFixed(2)} points`),
+          ` of target coverage (largest ${slip.passed.largest_coverage_loss_points.toFixed(2)}).`,
+        ),
+      );
+    }
+    more.push(el("p", {}, "These are sample values of this run, not bounds."));
+    moreText.replaceChildren(...more);
   }
 
   function select(cell) {
@@ -459,7 +421,7 @@ export function createCoverageView(root, data, state, api) {
       "button",
       {
         type: "button",
-        class: "jump",
+        class: "link",
         onclick: () => {
           select({ fault, test });
           detailTitle.scrollIntoView({ block: "nearest" });
@@ -473,7 +435,8 @@ export function createCoverageView(root, data, state, api) {
   const oneShift = rows.get("imager_shift_one");
   const oneTilt = rows.get("imager_tilt_one");
   const stale = rows.get("stale_calibration");
-  const pathSettings = tests[testIndex.get("path_verification")].settings;
+  const path = testIndex.get("path_verification");
+  const pathSettings = tests[path].settings;
   const gamma = tests[testIndex.get("delivery_qa")].settings.gamma;
   const slips = coverage.faults.filter((fault) => fault.slip.passed);
   const largestMeanLoss = Math.max(...slips.map((fault) => fault.slip.passed.coverage_loss_points));
@@ -482,231 +445,292 @@ export function createCoverageView(root, data, state, api) {
   const filmFree = coverage.trial_counts[testIndex.get("ball_target")];
   const paired = coverage.paired_trial_count;
 
-  const findings = el(
-    "div",
-    { class: "findings" },
-    el(
-      "article",
-      { class: "finding" },
-      el("h3", {}, "Two faults lean on the annual test"),
-      el(
-        "p",
-        {},
-        "A warm arm that has grown is caught reliably only by the annual arm path check: it fails on ",
-        b(ofTrials("thermal_expansion", "path_verification", thermal.smallest_detectable[testIndex.get("path_verification")])),
-        ` machines at ${magnitudeText(thermal.smallest_detectable[testIndex.get("path_verification")], "K")} (not decided) and on `,
-        b(ofTrials("thermal_expansion", "path_verification", 24)),
-        " at 24 K. At 30 K the daily check fails on ",
-        b(ofTrials("thermal_expansion", "ball_target", 30)),
-        " and the monthly rehearsal on ",
-        b(ofTrials("thermal_expansion", "end_to_end", 30)),
-        ".",
-      ),
-      el(
-        "p",
-        {},
-        "An arm calibration that is out of date is caught by the annual check from a fraction of ",
-        trim(stale.smallest_detectable[testIndex.get("path_verification")]),
-        " (",
-        b(ofTrials("stale_calibration", "path_verification", stale.smallest_detectable[testIndex.get("path_verification")])),
-        "). The daily check reaches the level only at the full size (",
-        b(ofTrials("stale_calibration", "ball_target", 1)),
-        ", not decided), where the monthly rehearsal fails on ",
-        b(ofTrials("stale_calibration", "end_to_end", 1)),
-        ". Below the full size only the annual test catches it reliably.",
-      ),
-      el(
-        "div",
-        { class: "jumps" },
+  // Each finding: a heading, one sentence, the cells that show it, and the
+  // counts behind it, which the section keeps in its closed details.
+  const FINDINGS = [
+    {
+      title: "Two faults lean on the yearly test",
+      point: ["A warm arm and an out-of-date calibration are reliably caught only by the yearly arm path check."],
+      show: [
         showCell("thermal_expansion", "path_verification", "Show the warm arm"),
-        showCell("stale_calibration", "path_verification", "Show the stale calibration"),
-      ),
-    ),
-    el(
-      "article",
-      { class: "finding" },
-      el("h3", {}, "That result depends on how the annual test is scored"),
-      el(
-        "p",
-        {},
-        `In this model the arm path check fails when any single node misses by ${mm(pathSettings.node_mm, 1)} or more, or when the RMS over all nodes reaches ${mm(
-          pathSettings.acceptable_rms_mm,
-          1,
-        )}. The per-node limit belongs to the preferred tier of the 2025 report; its acceptable tier is the RMS alone. The pass rule is this project's choice and is stricter than that acceptable tier.`,
-      ),
-      el(
-        "p",
-        {},
-        "Scored by the RMS alone, 21 K of warming fails on ",
-        b(AUDIT.thermalRmsOnly),
-        " machines where the model's rule fails on ",
-        b(ofTrials("thermal_expansion", "path_verification", 21)),
-        `, and the annual test would reach ${levelText} for warming only at ${AUDIT.thermalRmsOnlyReaches}, the end of the range. `,
-        "This comparison was run for the audit of the study and is not in the data files of this page.",
-      ),
-    ),
-    el(
-      "article",
-      { class: "finding" },
-      el("h3", {}, "One camera out of place: caught about nine times in ten, and the rest moves the dose little"),
-      el(
-        "p",
-        {},
-        "A 3 mm shift of one X-ray camera is caught by the daily check in about nine of ten occurrences: ",
+        showCell("stale_calibration", "path_verification", "Show the calibration"),
+      ],
+      counts: [
+        [
+          "Warm arm: the yearly check fails on ",
+          b(ofTrials("thermal_expansion", "path_verification", thermal.smallest_detectable[path])),
+          ` machines at ${magnitudeText(thermal.smallest_detectable[path], "K")} (too close to call) and on `,
+          b(ofTrials("thermal_expansion", "path_verification", 24)),
+          " at 24 K.",
+        ],
+        [
+          "At 30 K the daily check fails on ",
+          b(ofTrials("thermal_expansion", "ball_target", 30)),
+          " and the monthly rehearsal on ",
+          b(ofTrials("thermal_expansion", "end_to_end", 30)),
+          ".",
+        ],
+        [
+          `Out-of-date calibration: the yearly check catches it from a fraction of ${trim(stale.smallest_detectable[path])} (`,
+          b(ofTrials("stale_calibration", "path_verification", stale.smallest_detectable[path])),
+          ").",
+        ],
+        [
+          "The daily check reaches the level only at the full size (",
+          b(ofTrials("stale_calibration", "ball_target", 1)),
+          ", too close to call), where the monthly rehearsal fails on ",
+          b(ofTrials("stale_calibration", "end_to_end", 1)),
+          ".",
+        ],
+      ],
+    },
+    {
+      title: "How the yearly test is scored",
+      point: [
+        `The arm path check fails here when any single beam position misses by ${mm(pathSettings.node_mm, 1)}. That pass rule is this project's choice.`,
+      ],
+      show: [],
+      counts: [
+        [
+          `It fails when any position misses by ${mm(pathSettings.node_mm, 1)} or more, or when the RMS over all positions reaches ${mm(
+            pathSettings.acceptable_rms_mm,
+            1,
+          )}.`,
+        ],
+        [
+          "The per-position limit is the preferred tier of the 2025 report. Its acceptable tier is the RMS alone, so this rule is stricter.",
+        ],
+        [
+          "Scored by the RMS alone, 21 K of warming fails on ",
+          b(AUDIT.thermalRmsOnly),
+          " machines, against ",
+          b(ofTrials("thermal_expansion", "path_verification", 21)),
+          " with this rule.",
+        ],
+        [`The yearly test would then reach ${levelText} for warming only at ${AUDIT.thermalRmsOnlyReaches}, the end of the range.`],
+        ["This comparison was run for the audit of the study and is not in the data files of this page."],
+      ],
+    },
+    {
+      title: "One camera out of place",
+      point: [
+        "A 3 mm shift of one X-ray camera fails the daily check on ",
         b(ofTrials("imager_shift_one", "ball_target", 3)),
-        ` in the shipped run, and ${INDEPENDENT.oneCameraShiftDaily} in an independent check. The monthly rehearsal fails on `,
-        b(ofTrials("imager_shift_one", "end_to_end", 3)),
-        ". Within the sizes tried no test reaches the level for this fault, nor for a tilt of one camera (",
-        b(ofTrials("imager_tilt_one", "ball_target", oneTilt.magnitudes[10])),
-        " at the largest size, not decided).",
-      ),
-      el(
-        "p",
-        {},
-        "The direction of the shift is drawn at random. A camera moved along its own line of sight sees almost the same picture, so the target estimate and the dose hardly change: ",
-        `on an error-free machine without noise, 3 mm along the camera's own line of sight changes the daily reading by ${AUDIT.ownLineOfSightMm} mm, against ${AUDIT.otherLineOfSightMm} mm along the other camera's line of sight (measured for the audit). `,
-        "Occurrences near that direction pass every test and move the dose little, and a larger shift would not change that for the directions on the line of sight itself. On the ",
-        b(`${oneShift.slip.passed_count} of ${paired}`),
-        " machines that pass all five tests at 3 mm, the dose moves ",
-        b(mm(oneShift.slip.passed.shift_mm)),
-        ` on average (largest ${mm(oneShift.slip.passed.largest_shift_mm)}) and `,
-        b(`${oneShift.slip.passed.coverage_loss_points.toFixed(2)} points`),
-        ` of target coverage are lost on average (largest ${oneShift.slip.passed.largest_coverage_loss_points.toFixed(2)}).`,
-      ),
-      el("div", { class: "jumps" }, showCell("imager_shift_one", "ball_target", "Show one camera shifted")),
-    ),
-    el(
-      "article",
-      { class: "finding" },
-      el("h3", {}, "What passes all five tests costs little coverage"),
-      el(
-        "p",
-        {},
-        "Target coverage is the share of the target that receives the planned dose; one point is one per cent of the target. ",
-        "Take each fault at the largest size that no single test catches reliably. In the occurrences that pass all five tests, the target-coverage loss is under one point on average and a few points at most in a single occurrence (shipped run: ",
-        b(largestMeanLoss.toFixed(2)),
-        " points on average and ",
-        b(largestSingleLoss.toFixed(2)),
-        ` at most; an independent check with ${INDEPENDENT.pairedTrials} trials: ${INDEPENDENT.passingLossMean} and ${INDEPENDENT.passingLossLargest}). `,
-        "These are sample values that rest on few trials. They are not bounds.",
-      ),
-      el(
-        "p",
-        {},
-        `In those occurrences the dose moves by less than the ${mm(coverage.end_to_end_tolerance_mm)} tolerance of the end-to-end test. That holds by construction, because the test measures this shift on the same delivery. `,
-        "The count treats the five tests as if they were run on the same day, and looks at one fault at a time.",
-      ),
-    ),
-    el(
-      "article",
-      { class: "finding" },
-      el("h3", {}, "Jitter blurs the dose and passes the monthly tests"),
-      el(
-        "p",
-        {},
-        "Jittery target finding widens the dose edge and hardly moves the dose centre, so the monthly rehearsal and the dose pattern check pass it at every size tried (",
-        b(ofTrials("registration_noise", "end_to_end", 2)),
-        " at 2 mm). Only the daily check reacts: it fails on ",
-        b(noiseShare(1.6)),
-        ` of ${filmFree} machines at 1.6 mm, `,
-        b(noiseShare(1.8)),
-        " at 1.8 mm and ",
-        b(noiseShare(2)),
-        ` at 2.0 mm. Whether it reaches the ${levelText} level within the range is not decided by ${filmFree} trials.`,
-      ),
-      el("div", { class: "jumps" }, showCell("registration_noise", "ball_target", "Show the jitter")),
-    ),
-    el(
-      "article",
-      { class: "finding" },
-      el("h3", {}, "Two tests see little"),
-      el(
-        "p",
-        {},
-        `The dose pattern check compares films point by point with the gamma index: a point agrees when the delivered dose is within ${trim(
-          gamma.dose_percent,
-        )} % of the plan or the same dose is found within ${trim(gamma.distance_mm)} mm. It reaches the ${levelText} level in one cell only, joint 1 at 2 mrad (`,
-        b(ofTrials("encoder_offset_joint_1", "delivery_qa", 2)),
-        ", not decided). The laser check fails only for the two tool faults, which the monthly rehearsal does not catch reliably (",
-        b(ofTrials("tool_offset", "end_to_end", 2)),
-        " and ",
-        b(ofTrials("tool_tilt", "end_to_end", 2)),
-        " at the largest size).",
-      ),
-      el(
-        "div",
-        { class: "jumps" },
+        " machines. What slips through moves the dose little.",
+      ],
+      show: [showCell("imager_shift_one", "ball_target", "Show one camera shifted")],
+      counts: [
+        [
+          `An independent check found ${INDEPENDENT.oneCameraShiftDaily}. The monthly rehearsal fails on `,
+          b(ofTrials("imager_shift_one", "end_to_end", 3)),
+          ".",
+        ],
+        [
+          "No test reaches the level for this fault, nor for a tilt of one camera (",
+          b(ofTrials("imager_tilt_one", "ball_target", oneTilt.magnitudes[10])),
+          " at the largest size, too close to call).",
+        ],
+        ["The direction of the shift is drawn at random. A camera moved along its own line of sight sees almost the same picture."],
+        [
+          `Measured for the audit, without errors or noise: 3 mm along its own line of sight changes the daily reading by ${AUDIT.ownLineOfSightMm} mm; along the other camera's, ${AUDIT.otherLineOfSightMm} mm.`,
+        ],
+        [
+          "Occurrences near that direction pass every test. A larger shift would not change that for directions on the line of sight itself.",
+        ],
+        [
+          "On the ",
+          b(`${oneShift.slip.passed_count} of ${paired}`),
+          " machines that pass all five tests at 3 mm, the dose moves ",
+          b(mm(oneShift.slip.passed.shift_mm)),
+          ` on average (largest ${mm(oneShift.slip.passed.largest_shift_mm)}).`,
+        ],
+        [
+          "They lose ",
+          b(`${oneShift.slip.passed.coverage_loss_points.toFixed(2)} points`),
+          ` of target coverage on average (largest ${oneShift.slip.passed.largest_coverage_loss_points.toFixed(2)}).`,
+        ],
+      ],
+    },
+    {
+      title: "What passes all five tests",
+      point: ["Where a fault passes all five tests, the target loses under one point of coverage on average."],
+      show: [],
+      counts: [
+        ["Target coverage is the share of the target that receives the planned dose. One point is one per cent of the target."],
+        ["Each fault is taken at the largest size that no single test reliably catches."],
+        [
+          "This run: ",
+          b(largestMeanLoss.toFixed(2)),
+          " points on average and ",
+          b(largestSingleLoss.toFixed(2)),
+          ` at most in one occurrence. An independent check with ${INDEPENDENT.pairedTrials} trials: ${INDEPENDENT.passingLossMean} and ${INDEPENDENT.passingLossLargest}.`,
+        ],
+        ["These are sample values that rest on few trials. They are not bounds."],
+        [
+          `The dose then moves less than the ${mm(coverage.end_to_end_tolerance_mm)} limit of the rehearsal. That holds by construction: the test measures this shift on the same delivery.`,
+        ],
+        ["The count treats the five tests as if run on the same day, and looks at one fault at a time."],
+      ],
+    },
+    {
+      title: "Jitter blurs the dose",
+      point: ["Jittery target finding widens the dose edge and hardly moves its centre, so only the daily check reacts."],
+      show: [showCell("registration_noise", "ball_target", "Show the jitter")],
+      counts: [
+        [
+          "The monthly rehearsal and the dose pattern check pass it at every size (",
+          b(ofTrials("registration_noise", "end_to_end", 2)),
+          " at 2 mm).",
+        ],
+        [
+          "The daily check fails on ",
+          b(noiseShare(1.6)),
+          ` of ${filmFree} machines at 1.6 mm, `,
+          b(noiseShare(1.8)),
+          " at 1.8 mm and ",
+          b(noiseShare(2)),
+          " at 2.0 mm.",
+        ],
+        [`Whether it reaches the ${levelText} level within the range is not decided by ${filmFree} trials.`],
+      ],
+    },
+    {
+      title: "Two tests see little",
+      point: [
+        "The dose pattern check reaches the level in one cell only. The laser check fails only for the two radiation source faults.",
+      ],
+      show: [
         showCell("encoder_offset_joint_1", "delivery_qa", "Show the one cell"),
         showCell("tool_offset", "laser_coincidence", "Show the laser check"),
-      ),
-    ),
-    el(
-      "article",
-      { class: "finding" },
-      el("h3", {}, "False alarms"),
-      el(
-        "p",
-        {},
-        `Without a fault no test failed: ${coverage.false_alarm.count[0]} of ${filmFree} runs for each of the three film-free tests (false-alarm rate below ${pct(
-          coverage.false_alarm.upper_bound[0],
-        )}) and ${coverage.false_alarm.count[1]} of ${paired} for each of the two film tests (below ${pct(
-          coverage.false_alarm.upper_bound[1],
-        )}); an independent check found 0 of ${INDEPENDENT.filmFreeTrials} for each film-free test and 0 of ${INDEPENDENT.pairedTrials} for all five.`,
-      ),
-    ),
-  );
+      ],
+      counts: [
+        [
+          `The dose pattern check uses the gamma index: a point agrees when the dose is within ${trim(
+            gamma.dose_percent,
+          )} % of the plan, or the same dose lies within ${trim(gamma.distance_mm)} mm.`,
+        ],
+        ["Its one cell is joint 1 at 2 mrad (", b(ofTrials("encoder_offset_joint_1", "delivery_qa", 2)), ", too close to call)."],
+        [
+          "The monthly rehearsal does not reliably catch the two source faults (",
+          b(ofTrials("tool_offset", "end_to_end", 2)),
+          " and ",
+          b(ofTrials("tool_tilt", "end_to_end", 2)),
+          " at the largest size).",
+        ],
+      ],
+    },
+    {
+      title: "False alarms",
+      point: [
+        "With nothing broken no test failed: ",
+        b(`${coverage.false_alarm.count[0]} of ${filmFree}`),
+        " runs for each test without film and ",
+        b(`${coverage.false_alarm.count[1]} of ${paired}`),
+        " for each film test.",
+      ],
+      show: [],
+      counts: [
+        [
+          `The false-alarm rate is below ${pct(coverage.false_alarm.upper_bound[0])} for the tests without film and below ${pct(
+            coverage.false_alarm.upper_bound[1],
+          )} for the film tests.`,
+        ],
+        [
+          `An independent check found 0 of ${INDEPENDENT.filmFreeTrials} for each test without film and 0 of ${INDEPENDENT.pairedTrials} for all five.`,
+        ],
+      ],
+    },
+  ];
 
   // ------------------------------------------------------------ layout
 
   root.append(
-    el(
-      "header",
-      { class: "view-head" },
-      el("h1", {}, "What the QA programme catches"),
-      el(
-        "p",
-        { class: "lead" },
-        `Each of the ${coverage.faults.length} faults is put on simulated machines drawn from the error budget, at ten sizes. The first ${paired} machines get all five tests. `,
-        `The three tests that need no film run on ${filmFree - paired} further machines, so they have ${filmFree} trials and the two film tests have ${paired}. `,
-        `A test catches a fault at a size when it fails on at least ${levelText} of its machines. Select a cell to see its curve.`,
-      ),
-    ),
+    el("h1", {}, "What the tests catch"),
+    el("p", { class: "lead" }, `Each cell is the smallest size of a fault that a test catches on ${levelText} of simulated machines.`),
     el(
       "div",
-      { class: "coverage-layout" },
+      { class: "split" },
       el(
-        "div",
-        { class: "matrix-block" },
-        el("p", { class: "fine scroll-hint" }, "The table is wider than a narrow screen and scrolls sideways."),
-        el("div", { class: "matrix-scroll", tabindex: "0", role: "region", "aria-label": "Fault by test matrix" }, matrix),
+        "section",
+        { class: "stack", "aria-label": "Fault by test" },
         matrixKey,
+        el("div", { class: "scroll", tabindex: "0", role: "region", "aria-label": "Fault by test table" }, matrix),
+        el(
+          "details",
+          {},
+          el("summary", {}, "How to read this"),
+          el(
+            "p",
+            {},
+            `Each of the ${coverage.faults.length} faults was put on simulated machines at ten sizes. A test catches a size when it fails on at least ${levelText} of them.`,
+          ),
+          el(
+            "p",
+            {},
+            `The three tests without film ran on ${filmFree} machines each, the two film tests on ${paired}. Those ${paired} machines got all five tests.`,
+          ),
+          el("p", {}, "A hatched cell gives the largest share of machines the test fails on. The bar under a size marks the caught part of the range."),
+          el("p", {}, "An asterisk marks an entry that another run, with other random draws, could change."),
+          el(
+            "p",
+            {},
+            "Days until caught: the wait for the next run of the most frequent test that catches the largest size. It is not the longest a fault can stay unnoticed.",
+          ),
+          el("p", {}, "A fault that no test catches is not reliably detected at this size. It is not invisible."),
+          el(
+            "p",
+            {},
+            "With 100 trials the 95 % interval of a share of 95 % runs from 89 to 98 %, and with 500 trials from 93 to 97 %.",
+          ),
+          el("p", {}, meta.interval_note),
+        ),
       ),
       el(
         "section",
-        { class: "instrument detail", "aria-labelledby": "curve-heading" },
+        { class: "stack", "aria-labelledby": "curve-heading" },
         detailTitle,
         detailText,
         chartHost,
         curveKey,
-        slipText,
+        el("details", {}, el("summary", {}, "More on this fault"), moreText),
       ),
     ),
     el(
       "section",
-      { class: "findings-block", "aria-labelledby": "findings-heading" },
-      el("h2", { id: "findings-heading" }, "What the matrix says"),
+      { class: "stack", "aria-labelledby": "findings-heading" },
+      el("h2", { id: "findings-heading" }, "Findings"),
+      el("p", { class: "caption" }, "What this simulation shows. Select a link to see the cell behind a finding."),
       el(
-        "p",
-        { class: "fine" },
-        "Findings of this model, with the counts behind them. Numbers marked as an independent check or as measured for the audit come from the reviewers' reports and are not in the data files of this page.",
+        "div",
+        { class: "findings" },
+        FINDINGS.map((finding) =>
+          el(
+            "article",
+            {},
+            el("h3", {}, finding.title),
+            el("p", {}, finding.point),
+            finding.show.length ? el("p", { class: "links" }, finding.show) : null,
+          ),
+        ),
       ),
-      findings,
-    ),
-    el(
-      "p",
-      { class: "fine" },
-      "With 100 trials the 95 % interval of a share of 95 % runs from 89 to 98 %, and with 500 trials from 93 to 97 %. ",
-      meta.interval_note,
+      el(
+        "details",
+        {},
+        el("summary", {}, "The counts behind the findings"),
+        el(
+          "p",
+          {},
+          "Numbers marked as an independent check or as measured for the audit come from the AI reviewers' reports. They are not in the data files of this page.",
+        ),
+        FINDINGS.map((finding) => [
+          el("h4", {}, finding.title),
+          el(
+            "ul",
+            {},
+            finding.counts.map((line) => el("li", {}, line)),
+          ),
+        ]),
+      ),
     ),
   );
 

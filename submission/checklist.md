@@ -2,7 +2,7 @@
 
 Deadline: today, 5 PM US Eastern. The steps below take about two hours and a quarter in total. Aim to press "submit" by 4 PM, so that a failed upload or a rule question still leaves an hour.
 
-The branch on GitHub ends at commit `57e24dc` ("CI SlayHacks"), which you pushed on 25 December at 01:37. Everything done since then is on this Mac only. Local commit `1b53f75` ("Apply the audit fixes and add the judges' explorer", 04:07) holds the audit fixes, the explorer and the rewritten documents. The last edits came after it: small code and test edits that make the checks pass on Python 3.11, and the last changes of the explorer and of the documents. They are in one later local commit, or still uncommitted if the assistant did not get to it (`git log --oneline -5` and `git status --short` show which). None of this has been pushed. The assistant that prepared these files does not push, does not make anything public and does not submit: everything in this list is yours to do. Until the push of step 5, the branch on GitHub shows the older `README.md` and `submission/` files, with claims that were corrected later in the night.
+The branch on GitHub ends at commit `57e24dc` ("CI SlayHacks"), which you pushed on 25 December at 01:37. Everything done since then is on this Mac only. Local commit `1b53f75` ("Apply the audit fixes and add the judges' explorer", 04:07) holds the audit fixes, the explorer and the rewritten documents. The last edits came after it: small code and test edits that make the checks pass on Python 3.11, and the last changes of the explorer and of the documents. They are in local commit `20cc075` ("Pass on Python 3.11, check the explorer and align the documents"). After that commit, on the morning of 25 December, the explorer was rebuilt at your request to make it simpler: one list, one slider, one sentence and three columns on the first view, and far fewer words on the others. Its numbers did not change. The rebuilt page and the documents that describe it are in a later local commit, or still uncommitted (`git log --oneline -5` and `git status --short` show which); the assistant updated the private page on your Claude account to the new version at about 11:26. None of this has been pushed. The assistant that prepared these files does not push, does not make anything public and does not submit: everything in this list is yours to do. Until the push of step 5, the branch on GitHub shows the older `README.md` and `submission/` files, with claims that were corrected later in the night.
 
 | # | Step | Time |
 |---|---|---|
@@ -40,21 +40,21 @@ make explorer
 ```
 
 - Open http://127.0.0.1:8765/ in a browser. The page is served to this computer only. Stop it with Ctrl-C when you are done.
-- The page opens on its first view, "Break the machine", with the prepared machine "A fault that is caught" selected (joint 1 angle sensor wrong by 1 mrad; dose centre 1.57 mm off plan; 3 of 5 routine tests fail; classifier "Right").
-- Move the slider "Size of the fault", and pick two or three other faults under "Or break one part yourself". Check that the films under "Where the dose lands", the "Five routine tests", the two maps of the node survey and "The classifier's answer" change, and that nothing on the page looks broken.
-- Press each of the "Six machines to start with": "Nothing is broken", "A fault that is caught", "Only the annual test notices", "The classifier names the other fault of a pair", "The classifier gives no answer", "A blur without a shift". Scroll to "A language model explains this machine" and check that each of the six shows an explanation under the line "Recorded answer of the language model claude-opus-5-5, recorded on 2026-12-25". For any other machine the page says that no explanation was recorded.
-- Open the other four views by the links at the top: "What the tests catch" (the coverage matrix; select a cell to see its detection curve), "The classifier", "Error budget", "Trust and limits".
+- The page opens on its first view, "Break the machine", with "Broken part" on "Joint 1 angle sensor reads wrong" and "Size" at 1 mrad. The large sentence reads: "Fail The dose lands 1.57 mm off plan, out of tolerance. 3 of 5 tests catch it. The classifier names the right fault." The controls, the sentence and the three columns should fit on the screen without scrolling; they end about 730 px from the top of the page.
+- Drag the slider "Size", and pick two or three other parts from the list "Broken part" (also with the keyboard: Tab to the list, then the arrow keys; the assistant could not test the list's arrow keys in its headless browser). Check that the sentence, the two films in the column "Dose", the five rows in "Tests" and the answer in "Classifier" change, and that nothing on the page looks broken. Open "What the classifier measured" once: it shows two maps of the 140 beam positions.
+- Follow each of the five links after "Try:" ("A caught fault", "Only the yearly test", "A look-alike pair", "No classifier answer", "Blur without a shift"), then pick "Nothing broken" in the list. For each of these six, open the last line of the view, "A language model's recorded explanation of this machine", and check that it starts with "Recorded answer of the language model claude-opus-5-5, recorded on 2026-12-25." and ends with a reviewer's note. For any other machine that section is not shown.
+- Open the other four views by the links at the top: "What the tests catch" (the coverage matrix; select a cell to see its detection curve), "The classifier", "Error budget", "Trust and limits". Each explanation sits behind a closed line such as "How to read this".
 - You will be asked about this page. It is the working demo of the submission.
 
 ## 3. Choose how the judges reach the explorer, and paste the link (10 min)
 
 Option A or option B is enough. You do not need both. Option C is what remains if there is no time for either.
 
-**Option A: the page on your Claude account.** The assistant's last step was to publish the explorer as a private page on your Claude account; if that worked, the hand-over note in the chat gives its address. Only you can open a private page. To let the judges open it, open the page, open its Share menu and make a public link. Copy that link. If the note gives no address, the page was not published: use option B.
+**Option A: the page on your Claude account.** The assistant published the explorer as a private page on your Claude account: https://claude.ai/artifact/92mVM2qEUvSAnTV6Ao2ZhT. Only you can open a private page. It was updated to the rebuilt version at about 11:26 on 25 December. Open it and look at the first view: the list "Broken part" is at the top. If you see a column of buttons on the left instead, reload the page once. To let the judges open it, open its Share menu and make a public link. Copy that link.
 
 **Option B: GitHub Pages.** This works only if the repository is public. After the push of step 5, on GitHub go to the repository's Settings, then Pages. Under "Build and deployment" choose "Deploy from a branch", branch `SlayHacks`, folder `/docs`, and save. After a minute or two the explorer is served under `/explorer/` of the repository's Pages address, which for this repository has the form https://ajaksecretagent.github.io/RadoTester/explorer/ (the Pages settings page prints the address of the site once it is built; add `explorer/` to it). The file `docs/.nojekyll`, which tells GitHub to serve the files unchanged, is already in place.
 
-**With either option, open the link in a private browser window**, where you are not logged in to anything, to confirm that it loads. Press one of the six machines and move the size slider. If the page works there, it works for a stranger. If it asks you to log in or shows an error, the judges would see the same: fix the sharing setting or use the other option.
+**With either option, open the link in a private browser window**, where you are not logged in to anything, to confirm that it loads. Follow one of the "Try" links and drag the slider "Size". If the page works there, it works for a stranger. If it asks you to log in or shows an error, the judges would see the same: fix the sharing setting or use the other option.
 
 **Then paste the link** in three places:
 
@@ -96,12 +96,12 @@ git diff --stat origin/SlayHacks     # everything the push will publish
 git check-ignore token.txt PROPOSAL.md *.pdf
 ```
 
-- If `git status --short` lists files (for example `README.md` and `submission/devpost.md` after you pasted the link in step 3, or last edits of the documents), commit them. Then push. The assistant leaves the push to you.
+- If `git status --short` lists files (for example the rebuilt explorer under `docs/explorer/`, `README.md` and `submission/devpost.md` after you pasted the link in step 3, or last edits of the documents), commit them. Then push. The assistant leaves the push to you.
 
 ```bash
 git add -A
 git status            # last look: only files you mean to publish; no token.txt, no PROPOSAL.md, no PDF
-git commit -m "Add the explorer link and the final documents"    # only if files were listed
+git commit -m "Simplify the explorer, add its link and the final documents"    # only if files were listed
 git push origin SlayHacks
 ```
 
@@ -148,13 +148,26 @@ Four screenshots of the dashboard are in `docs/screenshots/`, each 1600 px wide,
 | `dashboard_indistinguishable.png` | Fault "Radiation source shifted on its mount" at 1 mm: all five checks pass, the classifier answers "tilted" at 53 % with the badge "Right group" and the blue note "A node survey cannot tell the answer apart from: Radiation source shifted on its mount. ... This is a limit of the survey and not of the classifier ...". |
 | `dashboard_abstention.png` | No fault, random draw number 1: the classifier's "Not confident enough to name a fault" box (82.0% against the 91.3% it needs) and the badge "No answer". |
 
-- Three screenshots of the explorer are in `docs/explorer/screens/`, each 1440 by 1100 px in the light theme: `explorer_break.png` (the view "Break the machine" with the machine "A fault that is caught"), `explorer_coverage.png` (the view "What the tests catch" with the cell of the warming arm against the arm path check selected) and `explorer_classifier.png` (the view "The classifier" with its four headline numbers). Put `explorer_break.png` first: the explorer is the working demo. The section "Screenshots for the form" of `submission/devpost.md` lists all of these files with a line each.
+- Three screenshots of the explorer are in `docs/explorer/screens/`, each 1440 by 1100 px in the light theme: `explorer_break.png` (the view "Break the machine" as it opens: joint 1 angle sensor wrong by 1 mrad, the sentence with "Fail" and 1.57 mm, and the columns "Dose", "Tests" and "Classifier"), `explorer_coverage.png` (the view "What the tests catch" with the cell of the warming arm against the arm path check selected) and `explorer_classifier.png` (the view "The classifier" with its four headline numbers). Put `explorer_break.png` first: the explorer is the working demo. The section "Screenshots for the form" of `submission/devpost.md` lists all of these files with a line each.
+- Open `explorer_break.png` before you use it. The three files were first taken before the rebuild. If the picture shows a column of buttons on the left, it is the old page: retake all three with `make explorer` running in another terminal (or take them by hand at any size). The assistant tested this command in this form on this Mac, against another port and folder; it takes the light theme also when the system is dark:
+
+```bash
+cd ~/Downloads/RadoTester
+for v in break coverage classifier; do
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --hide-scrollbars \
+    --user-data-dir="$(mktemp -d)" --window-size=1440,1100 --virtual-time-budget=10000 \
+    --blink-settings=preferredColorScheme=1 \
+    --screenshot="docs/explorer/screens/explorer_$v.png" "http://127.0.0.1:8765/#$v"
+done
+```
+
+- The README shows `explorer_break.png` near its top, so retake the files before the push of step 5.
 - Add the figures from `docs/assets/` that tell the story fastest: `hero.png`, `coverage_matrix.png`, `undetected_faults.png`, `diagnosis_confusion.png`.
 - Optional, taken by hand: the assistant answering. None of the four dashboard screenshots shows it, because they were taken without a key. Run `make app` with your key set, choose the fault "Target finding becomes jittery", press "Run a node survey and diagnose", then "Explain these results". When the text has finished, capture the lower part of the page (on a Mac: Shift-Command-4, then drag over the panels "What is the likely cause?" and "Ask about these results"). Keep the grey caption that says the text is generated and may be wrong in the picture.
 
 ## 9. Paste the text into the form and submit (20 min)
 
-`submission/devpost.md` is long (about 9,500 words with its references). Paste section by section, and use the short versions where a field is tight.
+`submission/devpost.md` is long (about 9,700 words with its references). Paste section by section, and use the short versions where a field is tight.
 
 | Form item | Section of `devpost.md` |
 |---|---|

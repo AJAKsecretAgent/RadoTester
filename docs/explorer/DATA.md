@@ -99,7 +99,8 @@ classifier_model   which model answers the scenarios, with its held-out numbers
 - `faults[i].magnitudes` holds 11 values in `faults[i].unit`: step 0 is zero
   and step 10 is `max_magnitude`. `label` and `explanation` are the everyday
   words of the dashboard, `technical` the name used in the package. `source`
-  is the key of the error source that the fault belongs to.
+  is the key of the error source that the fault belongs to. Of these the page
+  prints the `label` only.
 - `error_sources[i].values` is a list of `{quantity, value, unit}` with the
   nominal standard deviations in the unit shown; `nominal` is the same as one
   text.
@@ -197,7 +198,11 @@ classifier    {top, group, group_probability, abstains, injected, verdict,
   statement about the network, not about what a survey could separate.
 - A story names a scenario that shows one thing clearly, with a `title` and a
   sentence `why`. The export checks that each story's scenario still shows
-  what `configs/explorer.yaml` says it shows, and stops if it does not.
+  what `configs/explorer.yaml` says it shows, and stops if it does not. On
+  the page the six stories are the five "Try" links and the option "Nothing
+  broken" of the list of parts. The links carry short names of the page's own
+  (`TRY_NAMES` in `js/view-break.js`) with `title` as their tooltip; `why` is
+  not shown.
 
 ### Film files
 

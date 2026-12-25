@@ -39,7 +39,16 @@ export function svg(tag, props, ...kids) {
 
 /** A <b> for a number inside a sentence. */
 export function b(text) {
-  return el("b", { class: "num" }, text);
+  return el("b", {}, text);
+}
+
+// The words of the pass and fail marks. Each kind also has its own shape,
+// drawn by the style sheet, so that colour is never the only sign.
+const MARK_WORDS = { pass: "Pass", fail: "Fail" };
+
+/** A mark: mark("pass"), mark("fail") or mark("warn", "Right pair"). */
+export function mark(kind, text) {
+  return el("span", { class: `mark mark-${kind}` }, text || MARK_WORDS[kind]);
 }
 
 // ---------------------------------------------------------------- numbers
@@ -47,10 +56,6 @@ export function b(text) {
 /** A number without trailing zeros, at most `digits` decimals. */
 export function trim(value, digits = 2) {
   return String(Number(value.toFixed(digits)));
-}
-
-export function fixed(value, digits = 2) {
-  return value.toFixed(digits);
 }
 
 export function mm(value, digits = 2) {
@@ -345,29 +350,18 @@ const FREQUENCY_WORDS = new Map([
   [1, "daily"],
   [30, "monthly"],
   [91, "quarterly"],
-  [365, "annual"],
+  [365, "yearly"],
 ]);
 
-/** "daily", "monthly", "quarterly" or "annual" for a test of meta.json. */
+/** "daily", "monthly", "quarterly" or "yearly" for a test of meta.json. */
 export function frequency(test) {
   return FREQUENCY_WORDS.get(test.interval_days) || test.interval;
 }
 
-/** The technical name of a test: the words before the colon of its explanation. */
-export function technicalName(test) {
-  return test.explanation.split(":")[0];
-}
-
-/** What a test does: the words after the colon of its explanation. */
-export function testDescription(test) {
-  return test.explanation.slice(test.explanation.indexOf(":") + 1).trim();
-}
-
-/** The four groups of the fault picker and of the coverage matrix. */
+/** The four groups of the list of parts and of the coverage table. */
 export const FAULT_GROUPS = [
   {
     name: "Arm",
-    hint: "the six-joint robot arm",
     keys: [
       "encoder_offset_joint_1",
       "encoder_offset_joint_2",
@@ -380,18 +374,15 @@ export const FAULT_GROUPS = [
     ],
   },
   {
-    name: "Tool",
-    hint: "the radiation source on the arm",
+    name: "Radiation source",
     keys: ["tool_offset", "tool_tilt"],
   },
   {
     name: "Calibration",
-    hint: "the stored corrections of the arm",
     keys: ["stale_calibration"],
   },
   {
-    name: "Imaging",
-    hint: "the two X-ray cameras and the target finding",
+    name: "X-ray cameras and target finding",
     keys: [
       "imager_shift_one",
       "imager_shift_both",

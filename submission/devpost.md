@@ -92,15 +92,16 @@ Parallel runs are seeded, and worker processes are started the same way on every
 
 The explorer is a static web page in `docs/explorer/` that needs no install. It has five views.
 
-- **Break the machine.** A judge picks one of the 17 faults under "Or break one part yourself" and sets "Size of the fault" in ten steps, or picks "No fault", or picks one of the "Six machines to start with": "Nothing is broken", "A fault that is caught", "Only the annual test notices", "The classifier names the other fault of a pair", "The classifier gives no answer" and "A blur without a shift". The view then shows:
-  - the planned and the delivered dose on two films, with the 0.95 mm tolerance drawn to scale;
-  - the five routine tests, each with its reading, its limit, pass or fail, and how often it fails over many simulated machines with this fault at this size;
-  - the node survey that the classifier reads, as two maps of the 140 beam positions (radiation beam and alignment laser) and the four stereo gaps;
-  - the classifier's answer, with a verdict that compares it with the injected fault ("Right", "Right pair", "Wrong" or "No answer");
-  - for the six prepared machines, an explanation recorded from the assistant and labelled as a recording, with the model and the date.
-- **What the tests catch.** The fault-by-test coverage matrix. Selecting a cell gives its detection curve with intervals, the 95 % level and the time to detection.
-- **The classifier.** The held-out accuracy with intervals, the baselines, the confusion matrix, the three confused pairs, accuracy against the number of beam positions, calibration, and what declining to answer costs on fault-free machines.
-- **Error budget.** What each error source contributes, the end-to-end result of a machine in working order against the tolerance and against published measurements, and a systematic error against a random one.
+- **Break the machine.** A judge picks one of the 17 faults from the list "Broken part" and drags the slider "Size" through its ten steps, or picks "Nothing broken", or follows one of the five "Try" links to a prepared machine: "A caught fault", "Only the yearly test", "A look-alike pair", "No classifier answer" and "Blur without a shift". The view has no buttons. It then shows:
+  - one sentence that states the result, for example "The dose lands 1.57 mm off plan, out of tolerance. 3 of 5 tests catch it. The classifier names the right fault.", with the mark "Pass" or "Fail";
+  - the column "Dose": the delivered dose on two films with the planned outline dashed, and under each film a magnified circle with the 0.95 mm limit drawn to scale;
+  - the column "Tests": the five routine tests, each on one line with its reading, its limit and pass or fail; "What each test does" adds how often each fails over many simulated machines with this fault at this size;
+  - the column "Classifier": the answer, a mark that compares it with the injected fault ("Right", "Right pair", "Wrong" or "No answer"), and its three most probable candidates;
+  - the closed section "What the classifier measured": the node survey that the classifier reads, as two maps of the 140 beam positions (radiation beam and alignment laser) and the four stereo gaps;
+  - for the six prepared machines (the five links and "Nothing broken"), a closed section with an explanation recorded from the assistant and labelled as a recording, with the model and the date.
+- **What the tests catch.** The fault-by-test coverage matrix, with the days until a fault is caught in its last column. Selecting a cell gives its detection curve with intervals and the 95 % level.
+- **The classifier.** The held-out accuracy with intervals, the baselines, the confusion matrix, the three look-alike pairs that it confuses, accuracy against the number of beam positions, calibration, and what declining to answer costs on fault-free machines.
+- **Error budget.** What each error source contributes, the end-to-end result of a machine in working order against the tolerance and against published measurements, and a shift (a systematic error) against jitter (a random one).
 - **Trust and limits.** How the results were checked, what they cannot tell, how the project uses AI, and where to read more.
 
 Every case in the first view is the same example machine with one fault at one size, so it shows single cases; the view "What the tests catch" says how often a result occurs over many machines. The classifier answers in the explorer come from the full model that the model card evaluates, while the dashboard trains a smaller one, so the two can answer differently for the same machine.
@@ -239,13 +240,13 @@ The times are for an idle ten-core laptop. The assistant panel stays off unless 
 
 ## Screenshots for the form
 
-All of these files are in the repository. The three screenshots of the explorer come first, because the explorer is the working demo. They show the first screen of a view at 1440 by 1100 pixels in the light theme.
+All of these files are in the repository. The three screenshots of the explorer come first, because the explorer is the working demo. They show the first screen of a view at 1440 by 1100 pixels in the light theme. The explorer was rebuilt to a simpler layout on the morning of 25 December and the lines below describe that layout; a file that still shows a column of buttons on the left is from before and has to be retaken first (`submission/checklist.md`, step 8).
 
 | File | What it shows |
 |---|---|
-| `docs/explorer/screens/explorer_break.png` | The view "Break the machine" with the prepared machine "A fault that is caught": the joint 1 angle sensor reads wrong by 1 mrad, the dose centre is 1.57 mm off plan (fail), 3 of 5 routine tests fail and the classifier is right. Below the summary are the planned and the delivered films and two loupes with the 0.95 mm tolerance |
-| `docs/explorer/screens/explorer_coverage.png` | The view "What the tests catch": the coverage matrix with the cell of "Arm warms up and grows" against the arm path check selected (21 K, undecided; 478 of 500 machines at that size; 365 days to detection) and its detection curve |
-| `docs/explorer/screens/explorer_classifier.png` | The view "The classifier": 83.3 % for the exact fault, 95.9 % for the fault or the other member of its pair, 71.5 % for the simple baseline, 37.4 % of fault-free machines left without an answer, and the bar chart against the baselines |
+| `docs/explorer/screens/explorer_break.png` | The view "Break the machine" as it opens, on the prepared machine "A caught fault": the joint 1 angle sensor reads wrong by 1 mrad, the dose lands 1.57 mm off plan (fail), 3 of 5 routine tests catch it and the classifier names the right fault. Below that sentence are the three columns "Dose" (the delivered dose on two films with the planned outline dashed, and two magnified circles with the 0.95 mm limit), "Tests" and "Classifier" |
+| `docs/explorer/screens/explorer_coverage.png` | The view "What the tests catch": the coverage matrix with the cell of "Arm warms up and grows" against the arm path check selected (21 K, marked with an asterisk as too close to call; 478 of 500 machines at that size; 365 days until caught) and its detection curve |
+| `docs/explorer/screens/explorer_classifier.png` | The view "The classifier": 83.3 % for the exact fault, 95.9 % for the fault or its look-alike (the other fault of its pair), 71.5 % for the simple baseline, 37.4 % of fault-free machines left without an answer, and the bar chart against the baselines |
 | `docs/screenshots/dashboard_overview.png` | The dashboard as it opens: 0.22 mm, pass, five of five checks pass |
 | `docs/screenshots/dashboard_diagnosis.png` | The dashboard with the joint 1 angle sensor wrong by 1 mrad: 1.57 mm, fail, and the classifier right at 100 % |
 | `docs/screenshots/dashboard_indistinguishable.png` | The dashboard with the radiation source shifted by 1 mm: all five checks pass, and the classifier answers "tilted" with the badge "Right group" |

@@ -1,5 +1,5 @@
-// View 3, "Judge the classifier": the held-out study of the network that
-// answers the scenarios, with its baselines, its confusions and its limits.
+// View 3, "The classifier": the held-out study of the network that answers
+// on the first view, with its baselines, its confusions and its limits.
 
 import { barChart, lineChart } from "./charts.js";
 import { b, count, el, linear, mm, ofTotal, pct, pctInterval, responsive, signed, svg, withTip } from "./util.js";
@@ -41,6 +41,11 @@ const DASHBOARD_MODEL = {
 };
 
 // ---- presentation choices (CSS pixels) ----
+// Shares of a row above which a cell of the confusion table counts as a
+// middle and as a strong tone. The style sheet gives each kind a colour for
+// its number that keeps a contrast of 4.5 to 1 in both themes.
+const MID_SHARE = 0.5;
+const STRONG_SHARE = 0.65;
 const CURVE_HEIGHT = 300;
 const CALIBRATION_HEIGHT = 320;
 // A bin of the calibration needs this many surveys to be drawn: the model
@@ -59,29 +64,27 @@ export function createClassifierView(root, data, state, api) {
 
   // ------------------------------------------------------------ headline
 
-  const tile = (label, value, detail) =>
-    el("div", { class: "tile" }, el("span", { class: "tile-label" }, label), el("span", { class: "tile-value" }, value), el("span", { class: "tile-detail" }, detail));
+  const stat = (label, value, detail) =>
+    el("div", {}, el("p", { class: "stat-value" }, value), el("p", {}, label), el("p", { class: "quiet" }, detail));
 
   const headline = el(
     "div",
-    { class: "tiles" },
-    tile("Exact fault named", pct(models.network.accuracy.value), `interval ${pct(models.network.accuracy.low)} to ${pct(models.network.accuracy.high)} \u00b7 ${ofTotal(models.network.accuracy)}`),
-    tile(
-      "Fault, or the other member of a pair this network confuses",
+    { class: "stats" },
+    stat(
+      "Names the exact fault",
+      pct(models.network.accuracy.value),
+      `${pct(models.network.accuracy.low)} to ${pct(models.network.accuracy.high)}, ${ofTotal(models.network.accuracy)} surveys`,
+    ),
+    stat(
+      "Names the fault or its look-alike",
       pct(classifier.group_accuracy.value),
-      `interval ${pct(classifier.group_accuracy.low)} to ${pct(classifier.group_accuracy.high)} \u00b7 ${pct(
-        oneImager.group_accuracy_without.value,
-      )} if the one-camera pair, which the survey could separate, is not forgiven`,
+      `${pct(oneImager.group_accuracy_without.value)} if the one-camera pair counts as wrong`,
     ),
-    tile(
-      "A simple baseline, for comparison",
-      pct(models.logistic_absolute.accuracy.value),
-      `logistic regression on the numbers and their absolute values. The network adds ${gain.toFixed(1)} points.`,
-    ),
-    tile(
-      "Fault-free machines left without an answer",
+    stat("A simple baseline", pct(models.logistic_absolute.accuracy.value), `The network adds ${gain.toFixed(1)} points`),
+    stat(
+      "Healthy machines left without an answer",
       pct(classifier.abstention.unanswered[0].value),
-      `${ofTotal(classifier.abstention.unanswered[0])} surveys of machines with no fault`,
+      `${ofTotal(classifier.abstention.unanswered[0])} surveys`,
     ),
   );
 
@@ -109,11 +112,11 @@ export function createClassifierView(root, data, state, api) {
           models.network_other_stereo,
           "plain",
         ),
-        modelRow("Logistic regression, numbers and absolute values", models.logistic_absolute, "plain"),
-        modelRow("Logistic regression, numbers alone (linear)", models.logistic_linear, "ref"),
-        modelRow("Always the same class (chance)", models.majority, "ref"),
+        modelRow("Logistic regression with absolute values", models.logistic_absolute, "plain"),
+        modelRow("Logistic regression, linear", models.logistic_linear, "ref"),
+        modelRow("Always the same class", models.majority, "ref"),
       ],
-      { ...percentAxis, axisLabel: `exact fault named, of ${count(testCount)} held-out surveys`, labelWidth: 300 },
+      { ...percentAxis, axisLabel: `exact fault named, of ${count(testCount)} surveys it never saw`, labelWidth: 300 },
     ),
   );
 
@@ -122,7 +125,7 @@ export function createClassifierView(root, data, state, api) {
   const pairKeys = new Set(
     classifier.pairs.flatMap((pair) => [`${pair.classes[0]}/${pair.classes[1]}`, `${pair.classes[1]}/${pair.classes[0]}`]),
   );
-  const confusionNote = el("p", { class: "matrix-note", "aria-live": "polite" });
+  const confusionNote = el("p", { class: "cell-note", "aria-live": "polite" });
   const confusionButtons = [];
   let chosen = state.confusion || { row: 12, column: 14 };
 
@@ -132,10 +135,10 @@ export function createClassifierView(root, data, state, api) {
     const truth = classes[row].label;
     const named = classes[column].label;
     if (row === column) {
-      return `True class \u201c${truth}\u201d: named rightly in ${value} of ${perClass} surveys (${share}).`;
+      return `\u201c${truth}\u201d: named rightly in ${value} of ${perClass} surveys (${share}).`;
     }
-    const pair = pairKeys.has(`${classes[row].key}/${classes[column].key}`) ? " These two form one of the three pairs." : "";
-    return `True class \u201c${truth}\u201d, named \u201c${named}\u201d: ${value} of ${perClass} surveys (${share}).${pair}`;
+    const pair = pairKeys.has(`${classes[row].key}/${classes[column].key}`) ? " A look-alike pair." : "";
+    return `\u201c${truth}\u201d named \u201c${named}\u201d: ${value} of ${perClass} surveys (${share}).${pair}`;
   }
 
   function chooseConfusion(row, column, focus) {
@@ -162,7 +165,7 @@ export function createClassifierView(root, data, state, api) {
       el(
         "tr",
         {},
-        el("th", { class: "corner", scope: "col" }, "True class (rows), class named (columns)"),
+        el("th", { class: "corner", scope: "col" }, "True fault"),
         classes.map((entry) => el("th", { scope: "col", title: entry.label }, el("span", {}, SHORT[entry.key] || entry.key))),
       ),
     ),
@@ -183,7 +186,7 @@ export function createClassifierView(root, data, state, api) {
               "button",
               {
                 type: "button",
-                class: `cm${row === column ? " cm-diagonal" : ""}${paired ? " cm-pair" : ""}${share > 0.55 ? " cm-strong" : ""}`,
+                class: `cm${paired ? " cm-pair" : ""}${share > STRONG_SHARE ? " cm-strong" : share > MID_SHARE ? " cm-mid" : ""}`,
                 style: `--share:${(share * 100).toFixed(1)}%`,
                 "aria-label": describeConfusion(row, column),
                 onclick: () => chooseConfusion(row, column, false),
@@ -222,34 +225,31 @@ export function createClassifierView(root, data, state, api) {
     classifier.statements.find(
       (statement) => statement.classes.length === 2 && pair.classes.every((key) => statement.classes.includes(key)),
     );
-  const pairCards = classifier.pairs.map((pair) => {
-    const equivalent = EQUIVALENT_IN_KIND.has(pair.classes.join("/"));
-    const statement = statementFor(pair);
-    return el(
+  const pairCards = classifier.pairs.map((pair) =>
+    el(
       "article",
-      { class: `pair ${equivalent ? "pair-kind" : "pair-limit"}` },
+      {},
       el("h3", {}, pair.classes.map((key) => labelOf.get(key)).join(" and ")),
       el(
         "p",
-        { class: "pair-verdict" },
-        el("span", { class: `stamp stamp-${equivalent ? "none" : "warn"}` }, equivalent ? "Equivalent in kind" : "A limit of this network"),
-        equivalent
-          ? " In this survey the two faults leave the same kind of trace."
-          : " The survey holds what separates them, and this network does not use it.",
+        {},
+        EQUIVALENT_IN_KIND.has(pair.classes.join("/"))
+          ? "In this survey the two faults leave the same kind of trace."
+          : "A limit of this network: the survey holds what separates them, and the network does not use it.",
       ),
       el(
         "dl",
-        { class: "pair-numbers" },
+        { class: "lines" },
         el("dt", {}, "Network made to choose between the two"),
         el("dd", {}, pctInterval(pair.network_forced)),
         el("dt", {}, "Boosted trees given only the four stereo gaps"),
         el("dd", {}, pctInterval(pair.gap_probe)),
-        el("dt", {}, `Surveys called by the name of the other member, of ${count(pair.network_forced.total)}`),
+        el("dt", {}, `Called by the other name, of ${count(pair.network_forced.total)} surveys`),
         el("dd", {}, String(pair.confused)),
       ),
-      statement ? el("blockquote", {}, statement.text, el("cite", {}, "Model card")) : null,
-    );
-  });
+    ),
+  );
+  const pairQuotes = classifier.pairs.map(statementFor).filter(Boolean);
 
   // ------------------------------------------------------------ node curve
 
@@ -262,7 +262,7 @@ export function createClassifierView(root, data, state, api) {
     points: values.map((proportion, index) => ({
       x: curveX(curve.node_counts[index]),
       y: proportion.value,
-      tip: `${name}, ${curve.node_counts[index]} ${curve.node_counts[index] === 1 ? "node" : "nodes"}: ${pctInterval(proportion)}`,
+      tip: `${name}, ${curve.node_counts[index]} ${curve.node_counts[index] === 1 ? "position" : "positions"}: ${pctInterval(proportion)}`,
     })),
   });
   const nodeHost = el("div", { class: "chart-host" });
@@ -276,11 +276,11 @@ export function createClassifierView(root, data, state, api) {
       ],
       {
         height: CURVE_HEIGHT,
-        label: "Exact-fault accuracy against the number of nodes measured",
+        label: "Exact-fault accuracy against the number of beam positions measured",
         x: {
           domain: [curveX(1) - 0.2, curveX(curve.node_counts[curve.node_counts.length - 1]) + 0.2],
           ticks: curve.node_counts.map((nodes) => ({ value: curveX(nodes), text: String(nodes) })),
-          label: "nodes measured (each step doubles the number)",
+          label: "beam positions measured (each step doubles the number)",
         },
         y: {
           domain: [0, 1],
@@ -317,7 +317,7 @@ export function createClassifierView(root, data, state, api) {
         max: 0.5,
         ticks: [0, 0.1, 0.2, 0.3, 0.4, 0.5],
         tickText: (value) => `${Math.round(value * 100)} %`,
-        axisLabel: `surveys left without an answer, of ${perClass} per class`,
+        axisLabel: `surveys left without an answer, of ${perClass} per true fault`,
         labelWidth: 280,
       },
     ),
@@ -333,7 +333,7 @@ export function createClassifierView(root, data, state, api) {
   const middle = bins.filter((bin) => bin.stated >= 0.5 && bin.stated < 0.9);
   const middleGaps = middle.map((bin) => (bin.stated - bin.observed) * 100);
   const middleShare = middle.reduce((sum, bin) => sum + bin.surveys, 0) / testCount;
-  const calibrationHost = el("div", { class: "chart-host chart-square" });
+  const calibrationHost = el("div", { class: "chart-host" });
   responsive(calibrationHost, (width) => {
     const size = Math.min(width, CALIBRATION_HEIGHT + 60);
     const margin = { left: 50, right: 16, top: 22, bottom: 44 };
@@ -383,214 +383,298 @@ export function createClassifierView(root, data, state, api) {
     el(
       "tr",
       {},
-      el("th", { scope: "row" }, `${pct(sizes.fraction_edges[index], 0)} to ${pct(sizes.fraction_edges[index + 1], 0)} of the range`),
+      el("th", { scope: "row" }, `${pct(sizes.fraction_edges[index], 0)} to ${pct(sizes.fraction_edges[index + 1], 0)}`),
       el("td", {}, pctInterval(exact)),
       el("td", {}, pctInterval(sizes.group[index])),
       el("td", {}, count(exact.total)),
     ),
   );
 
-  const statement = (title) => classifier.statements.find((entry) => entry.title === title);
-  const quote = (title) => {
-    const entry = statement(title);
-    return entry ? el("blockquote", {}, el("b", {}, `${entry.title}. `), entry.text, el("cite", {}, "Model card")) : null;
-  };
+  const quote = (entry) => el("blockquote", {}, el("b", {}, `${entry.title}. `), entry.text, el("cite", {}, " Model card"));
+  const groupQuote = classifier.statements.find((entry) => entry.title === "What a group is");
 
   // ------------------------------------------------------------ layout
 
+  const scrollTable = (label, table) => el("div", { class: "scroll", tabindex: "0", role: "region", "aria-label": label }, table);
+  const pairShares = classifier.pairs.map((pair) => pair.right_member.value);
+
   root.append(
+    el("h1", {}, "How good is the classifier"),
     el(
-      "header",
-      { class: "view-head" },
-      el("h1", {}, "Judge the classifier fairly"),
-      el(
-        "p",
-        { class: "lead" },
-        `Everything here was measured on ${count(testCount)} simulated surveys that the network never saw, ${perClass} for each of ${classes.length} classes. `,
-        `It was trained on ${count(classifier.set_sizes.train)} others. No survey of a real machine was used anywhere, so these numbers say nothing about real machines.`,
-      ),
+      "p",
+      { class: "lead" },
+      `Measured on ${count(testCount)} simulated surveys it never saw; this says nothing about real machines.`,
     ),
     headline,
     el(
       "section",
-      { class: "instrument", "aria-labelledby": "baseline-heading" },
-      el("h2", { id: "baseline-heading" }, "Against simple models"),
-      el(
-        "p",
-        {},
-        "The fair comparison is the third bar: a logistic regression given the numbers of the survey and their absolute values reaches ",
-        b(pctInterval(models.logistic_absolute.accuracy)),
-        ", so the network adds ",
-        b(`${gain.toFixed(1)} points`),
-        ". A purely linear regression reaches ",
-        b(pct(models.logistic_linear.accuracy.value)),
-        " because most faults occur with either sign: they change the spread of a survey and leave its mean alone. That number explains why the problem is not linear. It is no yardstick for the network. No stronger baseline, such as boosted trees on the whole survey, was run.",
-      ),
+      { class: "stack", "aria-labelledby": "baseline-heading" },
+      el("h2", { id: "baseline-heading" }, "Against simpler models"),
+      el("p", { class: "caption" }, "Share of surveys where the exact fault is named. Whiskers: 95 % intervals."),
       baselineHost,
-      el("p", { class: "fine" }, "Whiskers: 95 % Wilson intervals."),
-    ),
-    el(
-      "section",
-      { class: "instrument", "aria-labelledby": "confusion-heading" },
-      el("h2", { id: "confusion-heading" }, "What it confuses"),
       el(
-        "p",
+        "details",
         {},
-        `Each row is one true class with its ${perClass} test surveys; each column is the class the network named. A dark diagonal is good. `,
-        "The outlined cells are the three pairs it confuses. Select or hover a cell for its count.",
-      ),
-      el(
-        "div",
-        { class: "confusion-layout" },
+        el("summary", {}, "How to read this"),
         el(
-          "div",
-          { class: "confusion-block" },
-          el("p", { class: "fine scroll-hint" }, "The table is wider than a narrow screen and scrolls sideways."),
-          el("div", { class: "matrix-scroll", tabindex: "0", role: "region", "aria-label": "Confusion matrix" }, confusionTable),
+          "p",
+          {},
+          "The fair comparison is the third bar, a logistic regression on the survey numbers and their absolute values: ",
+          b(pctInterval(models.logistic_absolute.accuracy)),
+          ".",
         ),
+        el("p", {}, "The network adds ", b(`${gain.toFixed(1)} points`), " to it."),
         el(
-          "div",
-          { class: "confusion-side" },
-          el("h3", {}, "Selected cell"),
-          confusionNote,
-      el(
-        "p",
-        {},
-        "Joint sensor faults, a warm arm, a changed segment and a stale calibration are named almost always. Three pairs are confused with each other, and within a pair the network names the right member in ",
-        b(`${pct(Math.min(...classifier.pairs.map((pair) => pair.right_member.value)), 0)} to ${pct(Math.max(...classifier.pairs.map((pair) => pair.right_member.value)), 0)}`),
-        " of cases, little better than a coin. ",
-        `\u201cNo fault\u201d is called for ${count(classifier.precision[0].total)} surveys and is right in `,
-        b(pct(classifier.precision[0].value)),
-        " of them.",
-      ),
+          "p",
+          {},
+          "A purely linear regression reaches ",
+          b(pct(models.logistic_linear.accuracy.value)),
+          ", because most faults occur with either sign: they change the spread of a survey and leave its mean alone.",
         ),
+        el("p", {}, "That number shows that the problem is not linear. It is no yardstick for the network."),
+        el("p", {}, "No stronger baseline, such as boosted trees on the whole survey, was run."),
       ),
     ),
     el(
       "section",
-      { class: "instrument", "aria-labelledby": "pairs-heading" },
-      el("h2", { id: "pairs-heading" }, "The three pairs: two are equivalent in kind, one is a limit of this network"),
-      quote("What a group is"),
-      el("div", { class: "pairs" }, pairCards),
+      { class: "stack", "aria-labelledby": "confusion-heading" },
+      el("h2", { id: "confusion-heading" }, "What it mixes up"),
+      el("p", { class: "caption" }, "Rows: the true fault. Columns: what the classifier named. Outlined: the three look-alike pairs."),
+      scrollTable("What the classifier mixes up", confusionTable),
+      confusionNote,
       el(
-        "p",
+        "details",
         {},
-        "The pair-level accuracy of ",
-        b(pct(classifier.group_accuracy.value)),
-        " forgives every confusion within the three pairs. It is accuracy up to what this network confuses. It is not accuracy up to what a survey could separate: counting the one-camera confusions as errors gives ",
-        b(pctInterval(oneImager.group_accuracy_without)),
-        ". Giving the network the pattern of the stereo gaps is future work.",
+        el("summary", {}, "How to read this"),
+        el("p", {}, `Each row holds the ${perClass} test surveys of one true fault. A strong diagonal is good.`),
+        el("p", {}, "Joint sensor faults, a warm arm, a changed segment and a stale calibration are named almost always."),
+        el(
+          "p",
+          {},
+          "Within a look-alike pair the network names the right member in ",
+          b(`${pct(Math.min(...pairShares), 0)} to ${pct(Math.max(...pairShares), 0)}`),
+          " of cases, little better than a coin.",
+        ),
+        el(
+          "p",
+          {},
+          `\u201cNo fault\u201d is called for ${count(classifier.precision[0].total)} surveys and is right in `,
+          b(pct(classifier.precision[0].value)),
+          " of them.",
+        ),
+      ),
+    ),
+    el(
+      "section",
+      { class: "stack", "aria-labelledby": "pairs-heading" },
+      el("h2", { id: "pairs-heading" }, "The three look-alike pairs"),
+      el("p", { class: "caption" }, "Two pairs leave the same kind of trace; the third is this network's limit."),
+      el("div", { class: "cards" }, pairCards),
+      el(
+        "details",
+        {},
+        el("summary", {}, "What the model card says"),
+        el(
+          "p",
+          {},
+          "The ",
+          b(pctInterval(classifier.group_accuracy)),
+          " counts every confusion within the three pairs as right. It is accuracy up to what this network confuses.",
+        ),
+        el(
+          "p",
+          {},
+          "It is not accuracy up to what a survey could separate. Counting the one-camera confusions as errors gives ",
+          b(pctInterval(oneImager.group_accuracy_without)),
+          ".",
+        ),
+        el("p", {}, "Giving the network the pattern of the stereo gaps is future work."),
+        groupQuote ? quote(groupQuote) : null,
+        pairQuotes.map(quote),
       ),
     ),
     el(
       "div",
-      { class: "bench-split" },
+      { class: "two-up" },
       el(
         "section",
-        { class: "instrument", "aria-labelledby": "nodes-heading" },
-        el("h2", { id: "nodes-heading" }, "How many nodes does it need?"),
-        el(
-          "p",
-          {},
-          "One network was refitted for each choice of nodes. Accuracy levels off at about eight nodes: from 8 to 64 nodes every way of choosing gives ",
-          b(`${pct(Math.min(...fromEight))} to ${pct(Math.max(...fromEight))}`),
-          `, against ${pct(models.network.accuracy.value)} with all ${curve.node_counts[curve.node_counts.length - 1]}. `,
-          "A negative result: letting the model rank the nodes is no better than spreading them evenly. Ranked minus even is between ",
-          b(`${signed(Math.min(...rankedMinusEven), 1)} and ${signed(Math.max(...rankedMinusEven), 1)} points`),
-          ", against intervals of about 0.8 points either way on each of the two numbers.",
-        ),
+        { class: "stack", "aria-labelledby": "nodes-heading" },
+        el("h2", { id: "nodes-heading" }, "How many beam positions it needs"),
+        el("p", { class: "caption" }, "Accuracy levels off at about eight positions."),
         el(
           "ul",
           { class: "legend" },
-          el("li", {}, el("span", { class: "key key-circle slot-1" }), "spread evenly over the directions"),
-          el("li", {}, el("span", { class: "key key-square slot-2" }), "the nodes the full model ranks highest"),
+          el("li", {}, el("span", { class: "key key-circle slot-1" }), "spread evenly"),
+          el("li", {}, el("span", { class: "key key-square slot-2" }), "ranked highest by the full model"),
           el("li", {}, el("span", { class: "key key-triangle slot-3" }), `drawn at random (mean of ${curve.random_draw_count} draws)`),
         ),
         nodeHost,
+        el(
+          "details",
+          {},
+          el("summary", {}, "How to read this"),
+          el(
+            "p",
+            {},
+            "One network was refitted for each choice of positions. From 8 to 64 positions every way of choosing gives ",
+            b(`${pct(Math.min(...fromEight))} to ${pct(Math.max(...fromEight))}`),
+            `, against ${pct(models.network.accuracy.value)} with all ${curve.node_counts[curve.node_counts.length - 1]}.`,
+          ),
+          el("p", {}, "A negative result: letting the model rank the positions is no better than spreading them evenly."),
+          el(
+            "p",
+            {},
+            "Ranked minus even is between ",
+            b(`${signed(Math.min(...rankedMinusEven), 1)} and ${signed(Math.max(...rankedMinusEven), 1)} points`),
+            ", against intervals of about 0.8 points either way on each of the two numbers.",
+          ),
+        ),
       ),
       el(
         "section",
-        { class: "instrument", "aria-labelledby": "calibration-heading" },
-        el("h2", { id: "calibration-heading" }, "Can its probabilities be believed?"),
+        { class: "stack", "aria-labelledby": "calibration-heading" },
+        el("h2", { id: "calibration-heading" }, "Can its probabilities be believed"),
+        el("p", { class: "caption" }, "Only near the top. Larger dots hold more surveys."),
+        calibrationHost,
+        el(
+          "details",
+          {},
+          el("summary", {}, "How to read this"),
+          el(
+            "p",
+            {},
+            "Where the network states between 50 % and 90 %, it is ",
+            b(`${Math.min(...middleGaps).toFixed(1)} to ${Math.max(...middleGaps).toFixed(1)} points`),
+            " too confident, and ",
+            b(pct(middleShare, 0)),
+            " of the surveys fall there.",
+          ),
+          el("p", {}, "Expected calibration error: ", b(calibration.expected_error.toFixed(3)), "."),
+          skipped.length
+            ? el(
+                "p",
+                {},
+                `Bins with fewer than ${CALIBRATION_MIN_COUNT} surveys (${skipped.join(" and ")}) are too few for a rate and are left out.`,
+              )
+            : null,
+        ),
+      ),
+    ),
+    el(
+      "section",
+      { class: "stack", "aria-labelledby": "abstention-heading" },
+      el("h2", { id: "abstention-heading" }, "When it declines to answer"),
+      el("p", { class: "caption" }, "Share of surveys left without an answer, by true fault, with the count."),
+      unansweredHost,
+      el(
+        "details",
+        {},
+        el("summary", {}, "How to read this"),
         el(
           "p",
           {},
-          "Only at the top. Where the network states between 50 % and 90 %, it is ",
-          b(`${Math.min(...middleGaps).toFixed(1)} to ${Math.max(...middleGaps).toFixed(1)} points`),
-          " too confident, and ",
-          b(pct(middleShare, 0)),
-          " of the surveys fall there. Expected calibration error: ",
-          b(calibration.expected_error.toFixed(3)),
-          ". Larger dots hold more surveys.",
-          skipped.length ? ` Bins with fewer than ${CALIBRATION_MIN_COUNT} surveys (${skipped.join(" and ")}) are too few for a rate and are left out.` : "",
+          "The network answers only when the probability of its answer, together with its look-alike, reaches ",
+          b(pct(abstention.threshold)),
+          ".",
         ),
-        calibrationHost,
+        el(
+          "p",
+          {},
+          `That level was set on validation data so that ${pct(abstention.target_accuracy, 0)} of the answers are right at pair level. The target was fixed before the run.`,
+        ),
+        el(
+          "p",
+          {},
+          "On the test set it answers ",
+          b(pctInterval(abstention.answered)),
+          " of the surveys. Of those it is right at pair level in ",
+          b(pctInterval(abstention.right_group)),
+          ", just under its target.",
+        ),
+        el(
+          "p",
+          {},
+          "The cost falls on healthy machines: ",
+          b(pctInterval(abstention.unanswered[0])),
+          " of the surveys without a fault get no answer.",
+        ),
+        el("p", {}, "When it does say \u201cno fault\u201d, it is right in ", b(pctInterval(abstention.no_fault_calls_right)), " of all such calls."),
+        el(
+          "p",
+          {},
+          "Among the calls it is confident enough to give, it is right in ",
+          b(pctInterval(abstention.no_fault_answers_right)),
+          ".",
+        ),
+        el("p", {}, "Whiskers: 95 % Wilson intervals."),
       ),
     ),
     el(
       "section",
-      { class: "instrument", "aria-labelledby": "abstention-heading" },
-      el("h2", { id: "abstention-heading" }, "Declining to answer, and what it costs"),
-      el(
-        "p",
-        {},
-        "The network answers only when the probability of its answer, together with the fault it confuses with it, reaches ",
-        b(pct(abstention.threshold)),
-        `. That level was set on validation data to make ${pct(abstention.target_accuracy, 0)} of the answers right at pair level; the target was fixed before the run. On the test set it answers `,
-        b(pctInterval(abstention.answered)),
-        " of the surveys and is right at pair level in ",
-        b(pctInterval(abstention.right_group)),
-        " of those, just under its target.",
-      ),
-      el(
-        "p",
-        {},
-        "The cost falls on healthy machines: ",
-        b(pctInterval(abstention.unanswered[0])),
-        " of the surveys without a fault get no answer. When the network does say \u201cno fault\u201d, it is right in ",
-        b(pctInterval(abstention.no_fault_calls_right)),
-        " of all such calls and in ",
-        b(pctInterval(abstention.no_fault_answers_right)),
-        " of those it is confident enough to give.",
-      ),
-      unansweredHost,
-      el("p", { class: "fine" }, "The number after each percentage is the count of unanswered surveys. Whiskers: 95 % Wilson intervals."),
-    ),
-    el(
-      "section",
-      { class: "instrument", "aria-labelledby": "limits-heading" },
-      el("h2", { id: "limits-heading" }, "Small faults, and other limits"),
-      el("p", { class: "fine scroll-hint" }, "The table is wider than a narrow screen and scrolls sideways."),
-      el(
-        "div",
-        { class: "matrix-scroll", tabindex: "0", role: "region", "aria-label": "Accuracy by size of the fault" },
+      { class: "stack", "aria-labelledby": "sizes-heading" },
+      el("h2", { id: "sizes-heading" }, "Small faults"),
+      el("p", { class: "caption" }, "Accuracy by size of the fault, as a share of its range."),
+      scrollTable(
+        "Accuracy by size of the fault",
         el(
           "table",
           { class: "plain-table" },
           el(
             "thead",
             {},
-            el("tr", {}, el("th", { scope: "col" }, "Size of the fault"), el("th", { scope: "col" }, "Exact fault named"), el("th", { scope: "col" }, "Fault or pair named"), el("th", { scope: "col" }, "Surveys")),
+            el(
+              "tr",
+              {},
+              el("th", { scope: "col" }, "Size"),
+              el("th", { scope: "col" }, "Exact fault named"),
+              el("th", { scope: "col" }, "Fault or look-alike named"),
+              el("th", { scope: "col" }, "Surveys"),
+            ),
           ),
           el("tbody", {}, sizeRows),
         ),
       ),
+    ),
+    el(
+      "section",
+      { class: "stack", "aria-labelledby": "limits-heading" },
+      el("h2", { id: "limits-heading" }, "Limits"),
       el(
         "ul",
-        { class: "plain-list" },
-        el("li", {}, `The network always names one of its ${classes.length} classes. A fault it has never seen gets the name of a class it knows, possibly with a high stated probability.`),
-        el("li", {}, "Every training survey has at most one fault. Two faults at once were not evaluated."),
-        el("li", {}, `The background of every survey is this project's error budget, and the measurement noise of ${mm(data.scenarios.survey.measurement_noise_mm, 1)} per miss is an assumption. On a machine with other everyday errors the accuracy is unknown.`),
-        el("li", {}, `A survey of the beam and the laser at all ${data.meta.nodes.count} nodes is a simulated measurement. It is not a routine QA test.`),
+        { class: "points" },
         el(
           "li",
           {},
-          `The local dashboard trains a smaller network when it starts. On the same test surveys it names the exact fault in ${DASHBOARD_MODEL.exact} and the fault or its pair in ${DASHBOARD_MODEL.pair}, and it leaves ${DASHBOARD_MODEL.noFaultUnanswered} of fault-free machines without an answer (model card).`,
+          `It was trained on ${count(classifier.set_sizes.train)} other simulated surveys. No survey of a real machine was used anywhere.`,
         ),
         el(
           "li",
           {},
-          "During development the rule that forms the pairs was revised once after a test confusion matrix had been seen. The protocol was then frozen and the whole study repeated on new data with a new seed; the numbers on this page are from that repetition.",
+          `It always names one of its ${classes.length} classes. A fault it has never seen gets a name it knows, possibly with a high probability.`,
+        ),
+        el("li", {}, "Every training survey has at most one fault. Two faults at once were not evaluated."),
+        el(
+          "li",
+          {},
+          `Every survey sits on this project's error budget, and the measurement noise of ${mm(data.scenarios.survey.measurement_noise_mm, 1)} per miss is an assumption.`,
+        ),
+        el("li", {}, "On a machine with other everyday errors the accuracy is unknown."),
+        el(
+          "li",
+          {},
+          `A survey of the beam and the laser at all ${data.meta.nodes.count} beam positions is a simulated measurement. It is not a routine QA test.`,
+        ),
+        el("li", {}, `The local dashboard trains a smaller network. On the same surveys it names the exact fault in ${DASHBOARD_MODEL.exact}.`),
+        el(
+          "li",
+          {},
+          `That network names the fault or its look-alike in ${DASHBOARD_MODEL.pair} and leaves ${DASHBOARD_MODEL.noFaultUnanswered} of healthy machines without an answer (model card).`,
+        ),
+        el("li", {}, "The rule that forms the pairs was revised once after a test confusion matrix had been seen."),
+        el(
+          "li",
+          {},
+          "The protocol was then frozen and the whole study repeated on new data with a new seed. The numbers on this page are from that repetition.",
         ),
       ),
     ),
