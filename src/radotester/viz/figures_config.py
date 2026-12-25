@@ -18,13 +18,18 @@ from pydantic import (
     model_validator,
 )
 
-from radotester.configio import ConfigModel, load_config
+from radotester.configio import ConfigModel, Vector3, load_config
+from radotester.montecarlo.e2e import RunSettings
 from radotester.montecarlo.localization import RoomAxis, SweepSettings
+from radotester.montecarlo.sensitivity import SobolSettings, StudySettings
 
 MRAD_PER_RAD = 1e3
 
 # Fewest magnitudes that make a line.
 MIN_SWEEP_LENGTH = 2
+
+# Fewest deliveries that have a standard deviation.
+MIN_HISTOGRAM_SAMPLES = 2
 
 Magnitudes = Annotated[tuple[NonNegativeFloat, ...], Field(min_length=MIN_SWEEP_LENGTH)]
 
@@ -66,11 +71,85 @@ class DoseFigureConfig(ConfigModel):
     tick_step_mm: PositiveFloat
 
 
+class BlurFigureConfig(ConfigModel):
+    """Error and layout of the systematic against random figure as written in YAML.
+
+    ``magnitude_mm`` is the length in mm of the systematic registration bias
+    and the root-mean-square length per beam of the random registration noise.
+    ``direction`` is the direction of the bias in the room frame, of any
+    length above zero. ``film`` names the film of the dose model that is
+    shown; the dose profiles run along its first axis. ``view_half_width_mm``
+    is how far from the target centre each film panel and the profiles reach,
+    ``tick_step_mm`` the distance between neighbouring ticks along a film
+    axis, both in mm, and ``size_px`` the width and height of the image.
+    """
+
+    magnitude_mm: NonNegativeFloat
+    direction: Vector3
+    film: str
+    view_half_width_mm: PositiveFloat
+    tick_step_mm: PositiveFloat
+    size_px: tuple[PositiveInt, PositiveInt]
+
+    @model_validator(mode="after")
+    def _direction_has_a_length(self) -> Self:
+        if not np.linalg.norm(self.direction) > 0.0:
+            raise ValueError("direction must not be the zero vector")
+        return self
+
+
+class ErrorBudgetFigureConfig(ConfigModel):
+    """Runs and size of the error budget figure as written in YAML.
+
+    ``base_sample_count`` is the size of the base sample of the Sobol design,
+    a power of two; ``resample_count`` and ``confidence_level`` are the number
+    of bootstrap resamples and the level, between zero and one, of the
+    confidence intervals of the indices. ``comparison_sample_count`` is the
+    number of samples behind the root-sum-square comparison. ``worker_count``
+    processes each take ``chunk_size`` deliveries at a time; neither changes
+    a result. ``size_px`` is the width and height of the image.
+    """
+
+    base_sample_count: PositiveInt
+    resample_count: PositiveInt
+    confidence_level: Annotated[float, Field(gt=0.0, lt=1.0)]
+    comparison_sample_count: PositiveInt
+    worker_count: PositiveInt
+    chunk_size: PositiveInt
+    size_px: tuple[PositiveInt, PositiveInt]
+
+    @model_validator(mode="after")
+    def _base_sample_is_a_power_of_two(self) -> Self:
+        if self.base_sample_count & (self.base_sample_count - 1):
+            raise ValueError("base_sample_count must be a power of two")
+        return self
+
+
+class E2EHistogramFigureConfig(ConfigModel):
+    """Run and layout of the end-to-end histogram as written in YAML.
+
+    ``sample_count`` is the number of simulated deliveries, at least
+    ``MIN_HISTOGRAM_SAMPLES``, and ``bin_width_mm`` the width in mm of a bin
+    of the histogram. ``worker_count`` processes each take ``chunk_size``
+    deliveries at a time; neither changes a result. ``size_px`` is the width
+    and height of the image.
+    """
+
+    sample_count: Annotated[int, Field(ge=MIN_HISTOGRAM_SAMPLES)]
+    bin_width_mm: PositiveFloat
+    worker_count: PositiveInt
+    chunk_size: PositiveInt
+    size_px: tuple[PositiveInt, PositiveInt]
+
+
 class FiguresConfig(ConfigModel):
     """Schema of ``configs/figures.yaml``."""
 
     localization: LocalizationFigureConfig
     dose_plan: DoseFigureConfig
+    systematic_vs_random: BlurFigureConfig
+    error_budget: ErrorBudgetFigureConfig
+    e2e_histogram: E2EHistogramFigureConfig
 
 
 def load_figures_config(path: Path) -> FiguresConfig:
@@ -88,3 +167,21 @@ def sweep_settings(config: LocalizationFigureConfig) -> SweepSettings:
         shift_axis=config.shift_axis,
         camera_shift_mm=np.array(config.camera_shift_mm),
     )
+
+
+def study_settings(config: ErrorBudgetFigureConfig) -> StudySettings:
+    """Build the settings of the error budget study from a validated configuration."""
+    return StudySettings(
+        sobol=SobolSettings(
+            base_sample_count=config.base_sample_count,
+            resample_count=config.resample_count,
+            confidence_level=config.confidence_level,
+        ),
+        comparison_sample_count=config.comparison_sample_count,
+        run=RunSettings(config.worker_count, config.chunk_size),
+    )
+
+
+def histogram_run_settings(config: E2EHistogramFigureConfig) -> RunSettings:
+    """Build the settings of the run behind the end-to-end histogram."""
+    return RunSettings(config.worker_count, config.chunk_size)

@@ -1,0 +1,166 @@
+# Nominal error budget: the standard deviation of every error source for a
+# machine in normal working order. Each quantity is drawn independently from a
+# normal distribution of zero mean. No fault is included: no registration bias
+# and no stale path calibration. Lengths in mm, detector coordinates in px,
+# small angles in mrad (converted to rad on load). One entry per error source.
+#
+# How the values were set. No publication was found that reports these
+# standard deviations directly, so none of them is a measured value. Each was
+# chosen so that the component it produces in this simulator (140 nodes at
+# 800 mm) matches a published component-level figure, the anchor named in its
+# comment. The component printed beside each value was computed with the
+# simulator from 2000 draws (400 for the imaging entries). The split of one
+# anchor between several entries is this project's own choice and is stated
+# where it is made. No value was tuned against a published end-to-end result:
+# that comparison is the validation of the budget, not an input to it.
+#
+# Anchors, each cited by author, year, title and DOI or URL:
+#   [AP08] Antypas C, Pantelis E, 2008, "Performance evaluation of a
+#          CyberKnife G4 image-guided robotic stereotactic radiosurgery
+#          system", Phys Med Biol 53:4697-4718,
+#          doi:10.1088/0031-9155/53/17/016
+#   [TG135B] Wang L, Descovich M, Wilcox EE, et al., 2025, "AAPM task group
+#          report 135.B: Quality assurance for robotic radiosurgery", Med Phys
+#          52(1):45-76, doi:10.1002/mp.17478
+#   [K10]  Kilby W, Dooley JR, Kuduvalli G, Sayeh S, Maurer CR Jr, 2010, "The
+#          CyberKnife Robotic Radiosurgery System in 2010", Technol Cancer Res
+#          Treat 9(5):433-452, doi:10.1177/153303461000900502
+#   [P09]  Pantelis E, Petrokokkinos L, Antypas C, 2009, "Image guidance
+#          quality assurance of a G4 CyberKnife robotic stereotactic
+#          radiosurgery system", JINST 4 P05009,
+#          doi:10.1088/1748-0221/4/05/P05009
+#   [Ka22] Kana S, Gurnani J, Ramanathan V, Turlapati SH, Ariffin MZ, Campolo
+#          D, 2022, "Fast Kinematic Re-Calibration for Industrial Robot Arms",
+#          Sensors 22(6):2295, doi:10.3390/s22062295
+#   [N11]  Nubiola A, 2011, "Calibration of a serial robot using a laser
+#          tracker", M.Ing. thesis, École de technologie supérieure,
+#          https://espace.etsmtl.ca/909/2/NUBIOLA_Albert-web.pdf
+
+# The arm. The two arm entries describe what has accumulated since the path
+# was last calibrated: the simulated arm was free of error at calibration, and
+# to first order only the difference matters.
+#
+# Anchor for both together: after path calibration the manipulator pointed the
+# beam at the nodes "with a mean mechanical accuracy of 0.1 +/- 0.04 mm with
+# maximum individual position uncertainty being less than 0.25 mm", with
+# per-path maxima of 0.20 to 0.29 mm in its Table 1 [AP08]; "the mechanical
+# robot targeting inaccuracy is 0.1 mm and the maximum position uncertainty is
+# 0.3 mm" [TG135B, section 4.6]; the manufacturer's position repeatability
+# specification of the manipulator is "better than 0.12 mm" [K10].
+# Component matched: how far the alignment-laser axis passes from the target
+# centre at each node, without image guidance. The two entries together give
+# a mean of 0.103 mm over nodes and draws (standard deviation 0.055 mm), a
+# largest node of 0.20 mm on average and under 0.30 mm in 95 % of deliveries.
+#
+# Split between the two, this project's choice: joint offsets carry about
+# 80 % of the variance of that miss and link geometry about 20 % (79 % and
+# 21 % as computed). Joint offsets are stated to be "the underlying problem
+# for position inaccuracy in more than 90% of the situations" [Ka22, an
+# assertion in its abstract without a traceable measurement], and calibrating
+# joint offsets alone cut the mean position error of a small six-axis arm from
+# 0.969 mm to 0.428 mm, full kinematic calibration reaching 0.237 mm [N11,
+# Table 7.9; a 6 kg-payload arm, not one of the class used here]. Both sources
+# support "dominant", neither the figure of 80 %.
+encoder_offset:
+  # Offset of each of the six joints, independently.
+  # Chosen: 0.045 mrad. Yields a laser-axis miss of mean 0.091 mm (root mean
+  # square 0.104 mm) per node on its own.
+  # TODO(verify): this project's choice within the anchor above; replace with
+  # measured joint-zero drifts of a comparable arm if such data are found.
+  joint_mrad: 0.045
+
+link_geometry:
+  # Change of each link length, each link offset and each link twist of the
+  # parameter table, independently. The three share the 20 % of this source
+  # equally, this project's choice: each alone yields a mean laser-axis miss
+  # of 0.025 to 0.027 mm per node, and the three together 0.046 mm (root mean
+  # square 0.052 mm).
+  # TODO(verify): this project's choice within the anchor above; no measured
+  # link-parameter drift of a comparable arm was found.
+  length_mm: 0.015
+  offset_mm: 0.015
+  twist_mrad: 0.015
+
+# The tool: the pose of the radiation source relative to the alignment laser,
+# which path calibration does not see.
+# Anchor: "we strongly encourage the CAX alignment to be 0.5 mm at 80 cm and
+# 1.0 mm at 160 cm for all collimators" [TG135B, section 2.3], the coincidence
+# of the laser with the radiation central axis.
+# Component matched: how far the radiation axis passes from the laser axis at
+# the target distance of 800 mm. A machine in working order is taken to sit
+# well inside the tolerance, this project's choice: the two values below
+# together yield a root-mean-square offset of 0.196 mm (mean 0.173 mm), which
+# exceeds 0.5 mm in 0.25 % of draws.
+tool_pose:
+  # Each of the three components of the source position in the tool frame.
+  # Chosen: 0.10 mm. Yields a root-mean-square offset of 0.140 mm on its own;
+  # the component along the beam moves nothing across it.
+  # TODO(verify): this project's choice within the tolerance above.
+  offset_mm: 0.10
+  # Each of the two components of the tilt of the beam axis. Chosen to yield
+  # the same offset as the source position does: 0.125 mrad is 0.10 mm at
+  # 800 mm per component, a root-mean-square offset of 0.139 mm on its own.
+  # TODO(verify): this project's choice within the tolerance above.
+  tilt_mrad: 0.125
+
+# The imaging and registration chain: the four entries below.
+#
+# Anchor for the four together: the stereo X-ray target locating system "was
+# found to define the position of the imaging objects with an accuracy of
+# 0.2 mm and 0.2° for translations and rotations, respectively" [P09].
+# Component matched: the estimated minus the true target, per acquisition, for
+# a target at its planned pose. Both figures are read here as the
+# root-mean-square length of the error vector (this project's reading; the
+# source does not say how the figure is defined). The four entries together
+# yield 0.199 mm in position and 0.201 deg in orientation.
+#
+# Split, this project's choice: half of the position variance is systematic,
+# the same at every node of a delivery (the two camera entries, 0.138 mm
+# together), and half is random, new at every acquisition (the two noise
+# entries, 0.143 mm together).
+#
+# Check against the alignment tolerance of the imagers, "1 mm or center pixel
+# +/- 2 pixels" [TG135B, monthly QA table]: with the detector 3300 mm from the
+# source and 0.4 mm pixels as in imaging.yaml, the camera tilt below moves the
+# image of the room origin by 0.09 mm, 0.23 px, per axis and the camera shift
+# by about as much (this project's arithmetic). The nominal cameras are thus
+# far inside that tolerance; a camera at the tolerance is a fault, not part
+# of this budget.
+camera_tilt:
+  # Tilt of each camera about each room axis, independently, turning about
+  # its own X-ray source. Takes half of the systematic part.
+  # Chosen: 0.028 mrad. Yields a target position error of 0.097 mm.
+  # TODO(verify): this project's choice within the anchor above.
+  tilt_mrad: 0.028
+
+camera_shift:
+  # Shift of each camera along each room axis, independently. Takes the other
+  # half of the systematic part.
+  # Chosen: 0.062 mm. Yields a target position error of 0.099 mm.
+  # TODO(verify): this project's choice within the anchor above.
+  shift_mm: 0.062
+
+detector_noise:
+  # Noise on each detector coordinate of each fiducial image. Set by the
+  # orientation half of the anchor, which this noise dominates because the
+  # fiducials lie within 30 mm of the target.
+  # Chosen: 0.3 px, which is 0.12 mm on detectors with "pixel size 0.4 x 0.4
+  # mm" [K10, Table I]. Yields an orientation error of 0.195 deg and a target
+  # position error of 0.061 mm.
+  # TODO(verify): this project's choice within the anchor above; replace with
+  # a measured fiducial extraction precision if one is found.
+  noise_px: 0.3
+
+registration_noise:
+  # Noise per axis on the estimated target position. Takes what the detector
+  # noise leaves of the random part.
+  # Chosen: 0.075 mm. Yields a target position error of 0.130 mm.
+  # TODO(verify): this project's choice within the anchor above.
+  position_mm: 0.075
+  # Rotation-vector noise per axis on the estimated target orientation. It
+  # turns the estimate about the target centre, so it moves no beam off that
+  # centre to first order.
+  # Chosen: 0.5 mrad. Yields an orientation error of 0.050 deg, which brings
+  # the total to the 0.2 deg of the anchor.
+  # TODO(verify): this project's choice within the anchor above.
+  rotation_mrad: 0.5

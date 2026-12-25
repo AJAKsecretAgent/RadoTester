@@ -20,6 +20,7 @@ from matplotlib.axes import Axes
 from matplotlib.figure import Figure
 from matplotlib.lines import Line2D
 
+from radotester.errors.sources import ErrorSource
 from radotester.montecarlo.localization import LocalizationSweep
 from radotester.transforms import FloatArray
 from radotester.viz.figures_config import MRAD_PER_RAD
@@ -27,7 +28,6 @@ from radotester.viz.style import (
     ERROR_SOURCES,
     SECONDARY_INK,
     SURFACE,
-    ErrorSource,
     new_figure,
     project_style,
     settle_layout,

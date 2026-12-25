@@ -1,0 +1,106 @@
+# Fault catalogue: the kinds of fault that can be put on the machine state
+# and the range over which each is swept.
+# Units: mrad for angles, mm for lengths, K for a temperature rise; the stale
+# path calibration is a fraction between 0 and 1.
+#
+# Every "max_..." below is the largest magnitude of interest of that fault:
+# the end of the range this project sweeps. These ranges are this project's
+# choice and are NOT tolerances, specifications or measured values of any
+# machine. Each was set so that the fault, alone on an otherwise error-free
+# machine, fails at least one QA test at the end of its range, with one
+# exception that is stated at its entry.
+# TODO(verify): replace the ranges by documented fault sizes if a source for
+# them is found.
+#
+# Where a fault leaves a direction, a sign or a choice open, it is drawn at
+# random each time the fault is applied (src/radotester/errors/faults.py).
+
+# Encoder offset of one joint: the joint sits at an angle that differs from
+# the one it reports. One fault per joint, the same range for each; the sign
+# is drawn.
+encoder_offset:
+  max_mrad: 2.0
+
+# Thermal growth: every link length and link offset of the arm grows by the
+# same fraction, the expansion coefficient times the temperature rise.
+thermal_expansion:
+  # A rise of 10 K moves the beams of this arm by about 0.24 mm, which no
+  # test of the suite fails; the range is widened to 30 K (about 0.73 mm at
+  # the worst node) so that its end is detected by the path verification.
+  max_kelvin: 30.0
+  # Linear thermal expansion coefficient of the structural material, per K.
+  # This project's assumption: links of structural steel, for which a
+  # textbook value of about 12e-6 per K is taken; no source for it was
+  # checked, and an arm with aluminium links would grow about twice as much.
+  # TODO(verify): confirm the material of the arm modelled and cite a
+  # handbook value.
+  expansion_per_kelvin: 1.2e-5
+
+# Mechanical change of one link: one link length or link offset changes.
+# Which of the non-zero link dimensions of robot.yaml and the sign are drawn.
+link_length:
+  max_mm: 2.0
+
+# Tool offset: the radiation source is displaced across the beam, relative to
+# the alignment laser. The direction in the plane perpendicular to the beam is
+# drawn.
+tool_offset:
+  max_mm: 2.0
+
+# Tool tilt: the radiation axis is tilted against the alignment laser. The
+# direction of the tilt is drawn.
+tool_tilt:
+  max_mrad: 2.0
+
+# Shift of one imager: the X-ray source of one camera, and its detector with
+# it, is displaced. The direction, and then the camera, are drawn.
+imager_shift_one:
+  max_mm: 3.0
+
+# Shift of both imagers by the same vector. The direction is drawn.
+imager_shift_both:
+  max_mm: 3.0
+
+# Tilt of one imager about its own X-ray source. The axis of the rotation,
+# and then the camera, are drawn.
+imager_tilt_one:
+  max_mrad: 2.0
+
+# Tilt of both imagers by the same rotation vector, each about its own X-ray
+# source. The axis is drawn.
+imager_tilt_both:
+  max_mrad: 2.0
+
+# Degraded registration, random part: more noise on each axis of the
+# estimated target position, added in quadrature to the noise already there.
+# The exception named at the top of this file: at the end of this range the
+# two tests that read the dose (end-to-end and delivery QA) still pass,
+# because the random errors of the many beams blur the dose without moving
+# it; only the two-beam check on the ball target fails, in most runs and not
+# in all (tests/test_faults.py states the measured rates). The range is not
+# widened to hide this.
+registration_noise:
+  max_mm: 2.0
+
+# Degraded registration, constant part: a bias of the estimated target
+# position. The direction is drawn.
+registration_bias:
+  max_mm: 2.0
+
+# Stale path calibration: the correction table no longer matches the arm.
+# The arm has an as-built deviation from its nominal geometry, drawn at
+# random with the standard deviations below. A fresh calibration records
+# exactly that arm. At a fraction m the record is for an arm that differs
+# from the present one by m times the as-built deviation, so m = 1 is a
+# calibration that corrects nothing.
+stale_calibration:
+  max_fraction: 1.0
+  # Standard deviations of the as-built deviation: of the encoder offset of
+  # each joint, of each link length and link offset, and of each link twist.
+  # Illustrative values chosen for this project, not measured on any arm.
+  # TODO(verify): replace by published as-built kinematic errors of a large
+  # industrial arm before calibration.
+  as_built:
+    encoder_offset_mrad: 1.0
+    link_dimension_mm: 0.5
+    link_twist_mrad: 0.5

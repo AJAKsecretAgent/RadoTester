@@ -1,0 +1,191 @@
+# Tolerances and intervals of the five quality assurance (QA) tests modelled.
+# Lengths in mm, intervals in days, the dose criterion and the passing rate in
+# per cent, levels as fractions between 0 and 1.
+#
+# Source of every tolerance and interval, unless a comment says otherwise
+# (called "the 2025 report" below; it is the 2024 report by its online date):
+#   Wang L, Descovich M, Wilcox EE, et al. (2025, online 2024), "AAPM task
+#   group report 135.B: Quality assurance for robotic radiosurgery", Med Phys
+#   52(1):45-76, doi:10.1002/mp.17478.
+# The values held here are those of that report. Where its predecessor agrees
+# or differs, a comment says so, with page numbers (called "the 2011 report"):
+#   Dieterich S, Cavedon C, Chuang CF, et al. (2011), "Report of AAPM TG 135:
+#   Quality assurance for robotic radiosurgery", Med Phys 38(6):2914-2936,
+#   doi:10.1118/1.3579139.
+#
+# Every tolerance is an upper limit that the measured value must stay strictly
+# below ("<" in the tables of both reports), except the gamma passing rate,
+# which must lie strictly above its limit (">"). Where a test has a preferred
+# and an acceptable level both are held, and a test counts as passed when it
+# is within the acceptable level.
+#
+# The reports give the intervals as words (daily, monthly, quarterly, annual).
+# The day counts are this project's conversion: 30 days for a month, 91 for a
+# quarter and 365 for a year.
+# TODO(verify): the reports give no day counts.
+#
+# The tests are models of the real ones, built for this project on a generic
+# arm; the comment of each says what the real test is and what the model takes
+# instead.
+
+# Daily targeting check on a ball target.
+# The real test: a plan of two beams aimed at the centre of a metal ball of
+# about 2 cm, one beam from the front and one from the side, each exposing a
+# film behind the ball; the offset between the centre of each exposed field
+# and the centre of the shadow of the ball is the targeting error in that
+# view (2011 report, p. 2929, Sec. III.C.1). It is an isocentric test, and it
+# does not verify non-isocentric delivery or the delivered dose (2011 report,
+# p. 2929, Sec. III.C). The two beams are not part of the clinical paths, so
+# the 2025 report calls it "purely a system consistency check" (Sec. 7.1).
+# The model: the two nodes of the plan nearest to those two directions, see
+# candidate_count below.
+ball_target:
+  # Daily: 2025 report, Table 8 and Sec. 7.1 (one such test a day); the same
+  # in the 2011 report (p. 2930, Sec. III.C.1).
+  interval_days: 1
+  # Below 0.95 mm from baseline: 2025 report, Table 8 (daily QA summary) and
+  # Sec. 7.1. The 2011 report differs: it words this tolerance as below 1 mm
+  # from baseline (table on p. 2933; text on pp. 2929-2930, where the baseline
+  # is the value "set at time of calibration"). Neither report states how the
+  # offsets of the two views are combined into one number; taking the length
+  # of the three-dimensional offset is this project's choice.
+  tolerance_mm: 0.95
+  # This project's choice, not from a report: the real test uses two dedicated
+  # beams at right angles, the model takes two nodes of the plan instead. This
+  # many nodes nearest to the vertical room axis and this many nearest to the
+  # lateral room axis are candidates, and the pair closest to perpendicular,
+  # one from each group, is used.
+  # TODO(verify): a setting of the model with no counterpart in the reports.
+  candidate_count: 5
+
+# Static end-to-end test.
+# The real test: a phantom with a hidden ball target and two orthogonal films
+# is taken from imaging through planning to delivery of an isocentric plan
+# that covers the ball with the 70 % isodose line; the position of the
+# delivered 70 % isodose region is compared with the known target centre
+# (2011 report, p. 2930, Sec. III.C.2; 2025 report, definitions list). Like
+# the daily check it does not verify non-isocentric delivery or the delivered
+# dose (2011 report, p. 2929, Sec. III.C), and the 2011 report says it is "not
+# sensitive enough" to check the pointing of single nodes (p. 2929, Sec.
+# III.B.2).
+# The model: the plan of nodes.yaml on the films of dose.yaml; the offset is
+# measured against the plan's own dose centroid (docs/frames.md).
+end_to_end:
+  # Monthly: 2025 report, Table 9 (monthly QA summary) and Sec. 7.2; the 2011
+  # report agrees ("at least monthly", p. 2930, Sec. III.C.2).
+  interval_days: 30
+  # Below 0.95 mm, absolute, for a static target: 2025 report, Table 9, and
+  # Tables 3 and 4. The 2011 report agrees: "<0.95 mm" in its monthly table
+  # (p. 2934), while its text says the difference "must not exceed 0.95 mm"
+  # (p. 2930), which admits a value of exactly 0.95 mm. Tests with motion
+  # tracking have a looser limit in both reports and are not modelled.
+  tolerance_mm: 0.95
+
+# Coincidence of the alignment laser with the radiation axis.
+# The real test: the position of the laser spot is compared with the centre
+# of the radiation field. The laser is what the path is calibrated with, so
+# an offset between the two blurs the steep dose gradients and "is not
+# compensated for by other calibration measures" (2025 report, Sec. 2.3); the
+# 2011 report states that such an offset enters the calibration of every node
+# (p. 2929, Sec. III.B.1).
+# The model: at one node and without imaging, the distance between the points
+# where the two axes cross the plane through the target centre perpendicular
+# to the nominal beam.
+laser_coincidence:
+  # Quarterly per collimator: 2025 report, Table 9 and Sec. 2.3. The 2011
+  # report differs: it has no quarterly interval; it lists a monthly check
+  # that the relative location has not changed (table on p. 2934) and a check
+  # before the annual beam measurements (p. 2919, Sec. II.B.3).
+  interval_days: 91
+  # Preferred below 0.5 mm, acceptable below 1.0 mm, both at 80 cm from the
+  # source: 2025 report, Table 9 and Sec. 7.2. The 2011 report holds the same
+  # two numbers, but not as two tiers: better than 1 mm at 800 and 1000 mm,
+  # and better than 0.5 mm for machines with a newer laser mount (p. 2919,
+  # Sec. II.B.3), and 0.5 mm in its monthly table (p. 2934).
+  preferred_mm: 0.5
+  acceptable_mm: 1.0
+  # This project's choice: index of the node of the plan at which the model
+  # compares the two axes. The reports do not tie the check to a node.
+  # TODO(verify): a setting of the model with no counterpart in the reports.
+  node: 0
+
+# Verification of the path, node by node.
+# The real test: at every node the alignment laser is aimed at a small light
+# sensor at the centre of the room and the deviation is recorded node by node
+# (2011 report, pp. 2928-2929, Sec. III.B.2). Both reports say that it needs a
+# service engineer.
+# The model: the distance at which the laser axis of each node passes the
+# target centre, without imaging.
+path_verification:
+  # Annual: 2025 report, Table 10 (annual QA summary). The 2011 report lists
+  # it in its annual table (p. 2934), while its text says the test is
+  # "typically performed at acceptance testing" and after a failed monthly
+  # check (p. 2929).
+  interval_days: 365
+  # Each node below 0.5 mm: 2025 report, Table 10; the same in the 2011
+  # report (table on p. 2934). It is part of the preferred and, in this
+  # model, of the acceptable level: a test passes only if every node is
+  # within this limit.
+  node_mm: 0.5
+  # Preferred: root mean square (RMS) over the nodes below 0.3 mm. 2025
+  # report, Table 10; the same number in the 2011 report (p. 2934), whose
+  # text joins the two criteria with "or" (p. 2929).
+  preferred_rms_mm: 0.3
+  # Acceptable: RMS below 0.5 mm. 2025 report, Table 10. The 2011 report
+  # differs: it has no acceptable level for the RMS.
+  acceptable_rms_mm: 0.5
+
+# Delivery QA of a plan on films.
+# The real test: a treatment plan is laid over a phantom, delivered, and the
+# measured dose is compared with the calculated dose, "typically by using a
+# gamma-index" criterion; it assesses spatial and dosimetric accuracy
+# together (2025 report, definitions list). A point dose alone does not
+# count: a dose distribution in two dimensions must be measured (2025 report,
+# Sec. 3.5.4).
+# The model: the delivered films of dose.yaml against the planned films, both
+# films pooled. The model delivers no dose error, only geometric ones.
+delivery_qa:
+  # Monthly for fixed collimators: 2025 report, Table 9 and Sec. 7.2. The 2011
+  # report is less definite: "e.g., monthly" in its text (p. 2930, Sec.
+  # III.C.3) and "ideally performed quarterly" in its monthly table (p. 2934).
+  interval_days: 30
+  gamma:
+    # 2 % and 2 mm for a static target: 2025 report, Table 9 and Sec. 3.5.4.
+    # The 2011 report agrees on the numbers, and names the criterion both
+    # distance-to-agreement (p. 2930, Sec. III.C.3; table on p. 2934) and
+    # gamma index (p. 2924, Sec. II.D).
+    dose_percent: 2.0
+    distance_mm: 2.0
+    # Points of the planned film below this fraction of its maximum are left
+    # out. The robotic radiosurgery reports do not fix one threshold: the
+    # 2011 report evaluates down to the 50 % isodose line in one place
+    # (p. 2930) and the 20 % line in another (p. 2924). The 10 % held here is
+    # the threshold that goes with the universal limits of a report on dose
+    # verification in general, as restated in: Xia Y, Adamson J, Zlateva Y,
+    # Giles W (2020), "Application of TG-218 action limits to SRS and SBRT
+    # pre-treatment patient specific QA", J Radiosurg SBRT 7(2):135-147,
+    # https://pmc.ncbi.nlm.nih.gov/articles/PMC7717087/ ("10% threshold").
+    # Its use with the 2 % / 2 mm criterion is this project's choice.
+    # TODO(verify): no threshold is stated for the robotic 2 % / 2 mm test.
+    low_dose_threshold: 0.10
+    # The dose difference is taken relative to the maximum of the planned
+    # film (global normalisation); that is how the code works, and there is
+    # no switch for it. Source: slides of the chair of that general task
+    # group, made before its report was published, say that global
+    # normalisation "should be used": Miften M (c. 2016), "TG-218: How to
+    # Handle Pretreatment Measurement IMRT Verification QA", AAPM meeting
+    # slides, http://amos3.aapm.org/abstracts/pdf/124-34859-405535-125518.pdf
+    # (report: doi:10.1002/mp.12810, not read). They place the normalisation
+    # point in a low-gradient region at 90 % or more of the maximum; taking
+    # the maximum itself is this project's choice.
+    #
+    # Numerical setting, this project's choice: the delivered dose is
+    # interpolated linearly on a grid of this step, and gamma is searched on
+    # that grid within the distance criterion. A tenth of the distance
+    # criterion; the pixel size of the films must be a whole multiple of it.
+    # TODO(verify): no source was checked for the step of the search.
+    search_step_mm: 0.2
+  # More than 90 % of the evaluated points must have gamma at most 1: 2025
+  # report, Table 9 and Sec. 3.5.4. The 2011 report agrees on the number and
+  # words it as "a 90% pass rate" (p. 2930).
+  pass_percent: 90.0

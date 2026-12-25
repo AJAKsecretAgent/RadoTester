@@ -17,6 +17,7 @@ from scipy.spatial.transform import Rotation
 
 from radotester.configio import ConfigModel, PoseConfig
 from radotester.dose.model import load_dose_config
+from radotester.errors.faults import load_faults_config
 from radotester.imaging.model import load_imaging_config
 from radotester.kinematics.model import (
     JOINT_COUNT,
@@ -27,7 +28,9 @@ from radotester.kinematics.model import (
     load_robot_config,
     robot_model,
 )
+from radotester.montecarlo.budget import load_error_budget_config
 from radotester.nodes.nodeset import load_node_config
+from radotester.qa.tolerances import load_qa_config
 from radotester.viz.figures_config import load_figures_config
 from radotester.viz.scene_config import load_scene_config
 
@@ -45,6 +48,9 @@ LOADERS: dict[str, Loader] = {
     "scene.yaml": load_scene_config,
     "figures.yaml": load_figures_config,
     "dose.yaml": load_dose_config,
+    "errors.yaml": load_error_budget_config,
+    "qa_tolerances.yaml": load_qa_config,
+    "faults.yaml": load_faults_config,
 }
 
 # One real number of every kind the robot and node files hold: table entries,

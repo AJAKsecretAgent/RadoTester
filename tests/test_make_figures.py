@@ -1,29 +1,56 @@
 """The figure script: what it writes, and that each file is the library's own.
 
 The script is loaded from its file and run for real. Each builder is compared
-with the library called directly on the shipped configuration with the same
-seed, and a whole run is redirected to a temporary directory.
+with the library called directly on the same configuration with the same
+seed, and a whole run is redirected to a temporary directory. The builders
+that simulate thousands of deliveries, and the whole run, read a copy of the
+shipped configuration in which only the numbers of deliveries are smaller, so
+that they run the script's own code in seconds.
 """
 
 import importlib.util
+import shutil
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 import numpy as np
 import pytest
+import yaml
 from PIL import Image
 
 from radotester.errors.state import MachineState
 from radotester.imaging.model import ImagingModel
+from radotester.montecarlo.budget import (
+    ErrorBudget,
+    error_budget,
+    load_error_budget_config,
+)
+from radotester.montecarlo.e2e import (
+    draw_error_samples,
+    nominal_run,
+    summarize_totals,
+)
 from radotester.montecarlo.localization import localization_sweep
+from radotester.montecarlo.sensitivity import budget_study
+from radotester.montecarlo.systematic_random import compare_deliveries
+from radotester.qa.tolerances import load_qa_config
 from radotester.room import Room
 from radotester.simulation import (
     Simulator,
     delivered_display_films,
+    load_simulator,
     planned_target_pose,
 )
+from radotester.viz.blur_figure import draw_blur_figure
+from radotester.viz.budget_figure import draw_budget_figure, draw_histogram_figure
 from radotester.viz.dose_figure import draw_dose_figure, film_view
-from radotester.viz.figures_config import load_figures_config, sweep_settings
+from radotester.viz.figures_config import (
+    histogram_run_settings,
+    load_figures_config,
+    study_settings,
+    sweep_settings,
+)
 from radotester.viz.localization_figure import draw_localization_figure
 from radotester.viz.render import render_node, write_png
 from radotester.viz.style import save_png
@@ -32,7 +59,36 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT_PATH = REPO_ROOT / "scripts" / "make_figures.py"
 
 # The files a run writes, in the order of the builders that write them.
-FIGURE_FILES = ("hero.png", "localization_error.png", "dose_plan.png", "nodes.gif")
+FIGURE_FILES = (
+    "hero.png",
+    "localization_error.png",
+    "dose_plan.png",
+    "systematic_vs_random.png",
+    "error_budget.png",
+    "e2e_histogram.png",
+    "nodes.gif",
+)
+
+# What the small configuration holds instead of the shipped values, by file,
+# section and field: a few deliveries, run in the calling process, in the two
+# figures that simulate thousands; fewer noise trials and fewer frames; and
+# another end-to-end tolerance in mm, inside the spread of the simulated
+# offsets, so that a tolerance that is not read from the file shows.
+SMALL_TOLERANCE_MM = 0.2
+SMALL_VALUES: dict[str, dict[str, dict[str, Any]]] = {
+    "figures.yaml": {
+        "localization": {"trial_count": 20},
+        "error_budget": {
+            "base_sample_count": 2,
+            "resample_count": 10,
+            "comparison_sample_count": 2,
+            "worker_count": 1,
+        },
+        "e2e_histogram": {"sample_count": 12, "worker_count": 1},
+    },
+    "scene.yaml": {"animation": {"frame_count": 3}},
+    "qa_tolerances.yaml": {"end_to_end": {"tolerance_mm": SMALL_TOLERANCE_MM}},
+}
 
 
 @pytest.fixture(scope="module")
@@ -44,6 +100,50 @@ def script() -> ModuleType:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def read_yaml(path: Path) -> dict[str, Any]:
+    """Return the content of the YAML file at ``path``."""
+    content: dict[str, Any] = yaml.safe_load(path.read_text(encoding="utf-8"))
+    return content
+
+
+@pytest.fixture(scope="module")
+def small_config_dir(
+    config_dir: Path, tmp_path_factory: pytest.TempPathFactory
+) -> Path:
+    """Return a copy of the shipped configuration with the small values.
+
+    The machine, the plan and the error budget are the shipped ones.
+    """
+    copy = tmp_path_factory.mktemp("small") / "configs"
+    shutil.copytree(config_dir, copy)
+    for name, sections in SMALL_VALUES.items():
+        content = read_yaml(copy / name)
+        for section, values in sections.items():
+            content[section].update(values)
+        (copy / name).write_text(yaml.safe_dump(content), encoding="utf-8")
+    return copy
+
+
+@pytest.fixture(scope="module")
+def small_simulator(small_config_dir: Path) -> Simulator:
+    """Return the simulator as the library loads it from the small configuration."""
+    return load_simulator(small_config_dir)
+
+
+@pytest.fixture
+def small_script(
+    script: ModuleType, small_config_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> ModuleType:
+    """Return the figure script reading the small configuration for one test."""
+    monkeypatch.setattr(script, "CONFIG_DIR", small_config_dir)
+    return script
+
+
+def nominal_budget(config_dir: Path) -> ErrorBudget:
+    """Return the nominal error budget held in ``config_dir``, in mm, rad and px."""
+    return error_budget(load_error_budget_config(config_dir / "errors.yaml"))
 
 
 def seeded(script: ModuleType) -> np.random.Generator:
@@ -67,6 +167,9 @@ def test_script_registers_one_builder_per_figure(script: ModuleType) -> None:
         script.build_hero,
         script.build_localization_error,
         script.build_dose_plan,
+        script.build_systematic_vs_random,
+        script.build_error_budget,
+        script.build_e2e_histogram,
         script.build_nodes_animation,
     )
     assert len(builders) == len(FIGURE_FILES)
@@ -79,22 +182,43 @@ def test_script_reads_the_shipped_configuration_and_writes_to_the_assets(
     assert REPO_ROOT / "docs" / "assets" == script.OUT_DIR
 
 
+def test_small_configuration_differs_from_the_shipped_one_only_in_the_small_values(
+    config_dir: Path, small_config_dir: Path
+) -> None:
+    names = sorted(path.name for path in config_dir.iterdir())
+
+    assert sorted(path.name for path in small_config_dir.iterdir()) == names
+    for name in names:
+        shipped = read_yaml(config_dir / name)
+        small = read_yaml(small_config_dir / name)
+        for section, values in SMALL_VALUES.get(name, {}).items():
+            for field, value in values.items():
+                assert small[section][field] == value
+                assert shipped[section][field] != value
+                small[section][field] = shipped[section][field]
+        assert small == shipped, name
+
+
 @pytest.mark.usefixtures("opengl")
 def test_hero_builder_writes_the_render_of_the_shipped_room_at_the_posed_node(
-    script: ModuleType, room: Room, tmp_path: Path
+    script: ModuleType, simulator: Simulator, room: Room, tmp_path: Path
 ) -> None:
     config = room.scene_config
     image = render_node(room.layout, room.nodes, room.plan, config.posed_node, config)
     expected = write_png(image, tmp_path / "expected.png")
 
-    built = script.build_hero(tmp_path / "built", seeded(script))
+    built = script.build_hero(simulator, tmp_path / "built", seeded(script))
 
     assert built == tmp_path / "built" / "hero.png"
     assert built.read_bytes() == expected.read_bytes()
 
 
 def test_localization_builder_writes_the_figure_of_the_sweep_drawn_with_its_generator(
-    script: ModuleType, imaging: ImagingModel, config_dir: Path, tmp_path: Path
+    script: ModuleType,
+    simulator: Simulator,
+    imaging: ImagingModel,
+    config_dir: Path,
+    tmp_path: Path,
 ) -> None:
     config = load_figures_config(config_dir / "figures.yaml").localization
     sweep = localization_sweep(imaging, sweep_settings(config), seeded(script))
@@ -102,8 +226,9 @@ def test_localization_builder_writes_the_figure_of_the_sweep_drawn_with_its_gene
     expected = save_png(figure, tmp_path / "expected.png")
     another_generator = np.random.default_rng(script.SEED + 1)
 
-    built = script.build_localization_error(tmp_path / "built", seeded(script))
-    other = script.build_localization_error(tmp_path / "other", another_generator)
+    build = script.build_localization_error
+    built = build(simulator, tmp_path / "built", seeded(script))
+    other = build(simulator, tmp_path / "other", another_generator)
 
     assert built == tmp_path / "built" / "localization_error.png"
     assert built.read_bytes() == expected.read_bytes()
@@ -131,8 +256,8 @@ def test_dose_plan_builder_writes_the_figure_of_the_planned_display_films(
     expected = save_png(figure, tmp_path / "expected.png")
     another_generator = np.random.default_rng(script.SEED + 1)
 
-    built = script.build_dose_plan(tmp_path / "built", seeded(script))
-    other = script.build_dose_plan(tmp_path / "other", another_generator)
+    built = script.build_dose_plan(simulator, tmp_path / "built", seeded(script))
+    other = script.build_dose_plan(simulator, tmp_path / "other", another_generator)
 
     assert built == tmp_path / "built" / "dose_plan.png"
     assert built.read_bytes() == expected.read_bytes()
@@ -141,13 +266,100 @@ def test_dose_plan_builder_writes_the_figure_of_the_planned_display_films(
     assert other.read_bytes() == expected.read_bytes()
 
 
+def test_blur_builder_writes_the_figure_of_the_comparison_at_the_planned_pose(
+    script: ModuleType, simulator: Simulator, config_dir: Path, tmp_path: Path
+) -> None:
+    config = load_figures_config(config_dir / "figures.yaml").systematic_vs_random
+    comparison = compare_deliveries(
+        simulator,
+        config.magnitude_mm,
+        np.array(config.direction),
+        planned_target_pose(),
+        seeded(script),
+    )
+    expected = save_png(draw_blur_figure(comparison, config), tmp_path / "expected.png")
+    another_generator = np.random.default_rng(script.SEED + 1)
+
+    build = script.build_systematic_vs_random
+    built = build(simulator, tmp_path / "built", seeded(script))
+    other = build(simulator, tmp_path / "other", another_generator)
+
+    assert built == tmp_path / "built" / "systematic_vs_random.png"
+    assert built.read_bytes() == expected.read_bytes()
+    # The random error is drawn from the generator the builder is handed.
+    assert other.read_bytes() != expected.read_bytes()
+
+
+def test_budget_builder_writes_the_figure_of_the_study_at_the_nominal_budget(
+    small_script: ModuleType,
+    simulator: Simulator,
+    small_config_dir: Path,
+    tmp_path: Path,
+) -> None:
+    config = load_figures_config(small_config_dir / "figures.yaml").error_budget
+    budget = nominal_budget(small_config_dir)
+    settings = study_settings(config)
+    study = budget_study(simulator, budget, settings, seeded(small_script))
+    figure = draw_budget_figure(study, config.size_px)
+    expected = save_png(figure, tmp_path / "expected.png")
+    another_generator = np.random.default_rng(small_script.SEED + 1)
+
+    build = small_script.build_error_budget
+    built = build(simulator, tmp_path / "built", seeded(small_script))
+    other = build(simulator, tmp_path / "other", another_generator)
+
+    assert built == tmp_path / "built" / "error_budget.png"
+    assert built.read_bytes() == expected.read_bytes()
+    # The design and the samples are drawn from the generator the builder is
+    # handed.
+    assert other.read_bytes() != expected.read_bytes()
+
+
+def test_histogram_builder_writes_the_nominal_run_against_the_tolerance_of_the_file(
+    small_script: ModuleType,
+    simulator: Simulator,
+    config_dir: Path,
+    small_config_dir: Path,
+    tmp_path: Path,
+) -> None:
+    config = load_figures_config(small_config_dir / "figures.yaml").e2e_histogram
+    budget = nominal_budget(small_config_dir)
+    samples = draw_error_samples(seeded(small_script), simulator, config.sample_count)
+    run = nominal_run(simulator, samples, budget, histogram_run_settings(config))
+    shipped = load_qa_config(config_dir / "qa_tolerances.yaml").end_to_end
+    figures = {
+        tolerance_mm: draw_histogram_figure(
+            run.total_mm, summarize_totals(run.total_mm, tolerance_mm), config
+        )
+        for tolerance_mm in (SMALL_TOLERANCE_MM, shipped.tolerance_mm)
+    }
+    expected = save_png(figures[SMALL_TOLERANCE_MM], tmp_path / "expected.png")
+    typed = save_png(figures[shipped.tolerance_mm], tmp_path / "typed.png")
+    another_generator = np.random.default_rng(small_script.SEED + 1)
+
+    build = small_script.build_e2e_histogram
+    built = build(simulator, tmp_path / "built", seeded(small_script))
+    other = build(simulator, tmp_path / "other", another_generator)
+
+    # Some deliveries lie on each side of the tolerance of the file, so the
+    # fraction above it is neither of the values a wrong tolerance would give.
+    assert np.min(run.total_mm) < SMALL_TOLERANCE_MM < np.max(run.total_mm)
+    assert built == tmp_path / "built" / "e2e_histogram.png"
+    assert built.read_bytes() == expected.read_bytes()
+    assert built.read_bytes() != typed.read_bytes()
+    # The errors of every delivery are drawn from the generator the builder
+    # is handed.
+    assert other.read_bytes() != expected.read_bytes()
+
+
 @pytest.mark.usefixtures("opengl")
 def test_animation_builder_writes_a_looping_gif_of_the_configured_frames(
-    script: ModuleType, room: Room, tmp_path: Path
+    script: ModuleType, simulator: Simulator, room: Room, tmp_path: Path
 ) -> None:
     animation = room.scene_config.animation
 
-    built = script.build_nodes_animation(tmp_path / "built", seeded(script))
+    build = script.build_nodes_animation
+    built = build(simulator, tmp_path / "built", seeded(script))
 
     assert built == tmp_path / "built" / "nodes.gif"
     with Image.open(built) as gif:
@@ -162,17 +374,20 @@ def test_animation_builder_writes_a_looping_gif_of_the_configured_frames(
 
 @pytest.mark.usefixtures("opengl")
 def test_run_writes_exactly_the_registered_figures_from_the_seed_and_again_the_same(
-    script: ModuleType,
+    small_script: ModuleType,
+    small_simulator: Simulator,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    script = small_script
     first = run_into(script, monkeypatch, tmp_path / "first" / "assets")
     second = run_into(script, monkeypatch, tmp_path / "second")
     report = capsys.readouterr().out
 
     direct = [
-        build(tmp_path / "direct", seeded(script)) for build in script.FIGURE_BUILDERS
+        build(small_simulator, tmp_path / "direct", seeded(script))
+        for build in script.FIGURE_BUILDERS
     ]
     assert sorted(first) == sorted(FIGURE_FILES)
     assert [path.name for path in direct] == list(FIGURE_FILES)
@@ -182,3 +397,37 @@ def test_run_writes_exactly_the_registered_figures_from_the_seed_and_again_the_s
     assert report.count(f"{len(FIGURE_FILES)} figure(s) written") == 2
     for name in FIGURE_FILES:
         assert str(tmp_path / "second" / name) in report
+
+
+def test_run_loads_the_simulator_once_and_hands_it_to_every_builder(
+    small_script: ModuleType,
+    simulator: Simulator,
+    small_config_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    loaded_from = []
+    received = []
+
+    def load(config_dir: Path) -> Simulator:
+        loaded_from.append(config_dir)
+        return simulator
+
+    def build(given: Simulator, out_dir: Path, rng: np.random.Generator) -> Path:
+        received.append((given, out_dir, rng.bit_generator.state))
+        return out_dir / "nothing"
+
+    monkeypatch.setattr(small_script, "load_simulator", load)
+    monkeypatch.setattr(small_script, "FIGURE_BUILDERS", (build, build, build))
+    monkeypatch.setattr(small_script, "OUT_DIR", tmp_path)
+
+    small_script.main()
+
+    fresh = seeded(small_script).bit_generator.state
+    assert loaded_from == [small_config_dir]
+    assert received == [(simulator, tmp_path, fresh)] * 3
+
+
+def test_no_builder_loads_a_simulator_or_a_room_of_its_own(script: ModuleType) -> None:
+    for build in script.FIGURE_BUILDERS:
+        assert not {"load_simulator", "load_room"} & set(build.__code__.co_names)

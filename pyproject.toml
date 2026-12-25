@@ -94,6 +94,11 @@ ignore_missing_imports = true
 module = ["sklearn", "sklearn.*"]
 ignore_missing_imports = true
 
+# SALib ships neither type stubs nor a py.typed marker.
+[[tool.mypy.overrides]]
+module = ["SALib", "SALib.*"]
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = ["--import-mode=importlib", "--strict-markers", "--strict-config", "-ra"]
