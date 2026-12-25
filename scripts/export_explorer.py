@@ -19,8 +19,9 @@ The parts, in the order in which they are computed:
   systematic with a random error, as ``scripts/make_figures.py`` runs them.
 
 The answers of the plain-language assistant are not computed here: they are
-recorded once by ``scripts/record_assistant_answers.py``, and this script
-never changes their file. Lengths in mm; a probability is a fraction of one.
+recorded by ``scripts/record_assistant_answers.py``, which is kept out of the
+repository because it calls a paid service, and this script never changes
+their file. Lengths in mm; a probability is a fraction of one.
 """
 
 import argparse

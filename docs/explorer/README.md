@@ -181,11 +181,11 @@ appears:
   says which two of the three pairs are equivalent in kind, by the argument of
   the model card.
 - `PUBLISHED` in `js/view-budget.js`: the published end-to-end measurements
-  that the project's README cites, with their journal references.
+  that the project's whitepaper cites, with their journal references.
 - `FINAL_RUN` and `RECORDING` in `js/view-trust.js`: the last full run of the
   project's tests, lint, type check and figures, and how the assistant's
   answers were recorded. The other statements of that view quote the project's
-  README and model card.
+  whitepaper and model card.
 
 If one of these sources changes, the constant has to be changed by hand.
 
@@ -197,7 +197,7 @@ in the side panel of the first view were recorded ahead of time with
 each of the six prepared machines through the same code that the dashboard's
 assistant uses (`radotester.assistant.explain`), with the question "Explain
 these results in plain language." The command needs an API key and sends six
-requests to an outside service:
+requests to an outside service. That script calls a paid service and is kept on the owner's machine only: it is not in the repository, and its tests are skipped where it is absent.
 
 ```
 uv run python scripts/record_assistant_answers.py --dry-run

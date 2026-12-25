@@ -144,6 +144,7 @@ export function createStage(host, meta, options) {
   let frame = 0;
   let running = false;
   let lastVisited = -1;
+  let lastComplete = false;
 
   // ------------------------------------------------------------ geometry on screen
 
@@ -163,17 +164,18 @@ export function createStage(host, meta, options) {
       canvas.height = ph;
     }
     const narrow = width < 700;
-    // Leave room for the HUD below and, when wide, for the magnified target.
-    const hudSpace = narrow ? 0 : 76;
+    // Leave room for the HUD below and for the magnified target: beside the
+    // machine when wide, in a band under it when narrow.
+    const insetR = narrow ? Math.min(54, width * 0.14) : clamp(Math.min(width * 0.11, height * 0.22), 70, 150);
+    const hudSpace = narrow ? 2 * insetR + 24 : 76;
     const usableW = narrow ? width : width * 0.72;
     const usableH = height - hudSpace - (narrow ? 40 : 30);
     const scale = Math.min(usableW / (SCENE.right - SCENE.left), usableH / (SCENE.top - SCENE.bottom));
     const sceneW = (SCENE.right - SCENE.left) * scale;
     const left = narrow ? (width - sceneW) / 2 : Math.max(16, width * 0.36 - sceneW / 2);
     const top = (narrow ? 40 : 30) + (usableH - (SCENE.top - SCENE.bottom) * scale) / 2;
-    const insetR = narrow ? Math.min(54, width * 0.14) : clamp(Math.min(width * 0.11, height * 0.22), 70, 150);
-    const insetX = narrow ? width - insetR - 12 : width * 0.82;
-    const insetY = narrow ? insetR + 52 : top + (usableH * 0.42);
+    const insetX = narrow ? width / 2 : width * 0.82;
+    const insetY = narrow ? height - insetR - 12 : top + (usableH * 0.42);
     fit = {
       ratio,
       width,
@@ -629,7 +631,9 @@ export function createStage(host, meta, options) {
   // of the laser check, every position for the arm path check, and the
   // whole plan for the rehearsal and the dose pattern check.
   function updateHud(visited, complete) {
-    if (visited === lastVisited) return;
+    // The last position is reached before the plan counts as complete, so a
+    // change of either one updates the row.
+    if (visited === lastVisited && complete === lastComplete) return;
     if (visited < lastVisited) {
       for (const item of hudItems) item.classList.remove("is-lit", "is-ping");
     }
@@ -651,6 +655,7 @@ export function createStage(host, meta, options) {
     }
     hudItems[3].classList.toggle("is-running", !complete);
     lastVisited = visited;
+    lastComplete = complete;
   }
 
   function lightAll() {

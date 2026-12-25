@@ -188,6 +188,10 @@ def script() -> Iterator[ModuleType]:
 
 @pytest.fixture(scope="module")
 def recorder() -> ModuleType:
+    # The recorder calls a paid service and is kept out of the repository, so
+    # a fresh clone does not have it and its tests are skipped there.
+    if not RECORDER_PATH.exists():
+        pytest.skip("scripts/record_assistant_answers.py is not in this copy")
     return load_script(RECORDER_PATH)
 
 

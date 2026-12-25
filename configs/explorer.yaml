@@ -136,7 +136,8 @@ test_sources:
       report, Table 9 and Sec. 3.5.4.
 
 # The scenarios that the page picks out, and for which the answer of the
-# plain-language assistant is recorded (scripts/record_assistant_answers.py).
+# plain-language assistant is recorded (scripts/record_assistant_answers.py,
+# kept out of the repository because it calls a paid service).
 # `fault` is a key of the fault catalogue, or null for the machine without a
 # fault; `step` is the place of the magnitude on the grid of coverage.yaml,
 # counted from 1 (step 5 of 10 is half of the largest magnitude). `expect`

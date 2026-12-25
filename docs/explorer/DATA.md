@@ -422,7 +422,7 @@ scenario, with its model and date.
 
 The answers are recorded by hand and never by the export. The file in this
 folder holds the second recording; the first one was discarded (see
-`README.md` in this folder):
+`README.md` in this folder). That script calls a paid service and is kept on the owner's machine only: it is not in the repository, and its tests are skipped where it is absent.
 
 ```
 uv run python scripts/record_assistant_answers.py --dry-run

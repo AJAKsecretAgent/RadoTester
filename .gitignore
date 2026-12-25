@@ -29,3 +29,6 @@ token.txt
 
 # Local copies of publications used for checking values. Copyrighted: never commit.
 /*.pdf
+
+# Records explanations from a paid language-model service; kept local.
+scripts/record_assistant_answers.py

@@ -62,7 +62,7 @@ Option A or option B is enough. You do not need both. Option C is what remains i
 grep -n "EXPLORER_LINK" README.md submission/devpost.md
 ```
 
-- Replace the whole line `<!-- EXPLORER_LINK -->` with the link, in `README.md` (section "Try it without installing") and in `submission/devpost.md` (section "Working demo: the explorer"). The sentence before the line says that the address of a hosted copy is on the next line.
+- Replace the whole line `<!-- EXPLORER_LINK -->` with the link, in `README.md` (the line under the links row at the top) and in `submission/devpost.md` (section "Working demo: the explorer"). The sentence before the line says that the address of a hosted copy is on the next line.
 - Put the same link into the demo-link field of the form (step 9).
 - With option B the address is known before the push, so you can paste it now and confirm it after step 5. With option A, commit and push the two files in step 5.
 
@@ -78,7 +78,7 @@ make lint && make typecheck && make test
 ```
 
 - The assistant's full runs on the quiet machine at about 04:00 on 25 December: `make lint` clean (137 files), `make typecheck` clean (80 source files), `make test` with 2,393 tests passed in 3 minutes 46 seconds. After the four code edits for Python 3.11, at about 04:30, the three commands were run again and passed (2,393 tests in 3 minutes 54 seconds), and `make figures` wrote the same 11 files byte for byte. A last run at about 05:05, after one more change to a test file, passed again (2,393 tests in 3 minutes 48 seconds).
-- `make test` therefore takes just under 4 minutes on an idle ten-core laptop and should report 2,393 tests passed. If the count differs, change "2,393" in `README.md` (the Quickstart and the paragraph under it) and in `submission/devpost.md` (the table of judging criteria, "Limitations", "Built with" and "How to run it"). The explorer's view "Trust and limits" also prints the count (`FINAL_RUN` in `docs/explorer/js/view-trust.js`).
+- `make test` therefore takes just under 4 minutes on an idle ten-core laptop and should report 2,393 tests passed. If the count differs, change "2,393" in `README.md` (the section "Built in three days") and in `submission/devpost.md` (the table of judging criteria, "Limitations", "Built with" and "How to run it"). The explorer's view "Trust and limits" also prints the count (`FINAL_RUN` in `docs/explorer/js/view-trust.js`).
 
 ## 5. Commit what is left, push the branch, and look at it on GitHub (15 min)
 
@@ -89,7 +89,7 @@ git status --short                   # files listed here are not committed yet
 git diff --stat origin/SlayHacks     # everything the push will publish
 ```
 
-- Look at what the push will publish. If you have already pushed up to `20cc075`, it is the rebuilt explorer and the documents that describe it. New since the first pushed commit of 01:37: the explorer (`docs/explorer/`, `configs/explorer.yaml`, `scripts/export_explorer.py`, `scripts/record_assistant_answers.py`, `src/radotester/explorer.py`, their tests), the corrected coverage figures and model card, the retaken screenshots, the rewritten `README.md` and `submission/` files, and smaller code changes (among them the sentence added to the assistant's instructions and the four edits for Python 3.11).
+- Look at what the push will publish. If you have already pushed up to `20cc075`, it is the rebuilt explorer and the documents that describe it. New since the first pushed commit of 01:37: the explorer (`docs/explorer/`, `configs/explorer.yaml`, `scripts/export_explorer.py`, `src/radotester/explorer.py`, their tests), the corrected coverage figures and model card, the retaken screenshots, the rewritten `README.md` and `submission/` files, and smaller code changes (among them the sentence added to the assistant's instructions and the four edits for Python 3.11).
 - Confirm that the private files are ignored. This command must print three lines, `token.txt`, `PROPOSAL.md` and the name of the PDF in the project folder, and `git status` must not list any of them, nor any other file you do not mean to publish:
 
 ```bash
@@ -106,7 +106,7 @@ git push origin SlayHacks
 ```
 
 - Open https://github.com/AJAKsecretAgent/RadoTester/tree/SlayHacks in a private browser window. If it does not open, the repository is private: on GitHub go to Settings, General, "Danger Zone", "Change repository visibility", and make it public.
-- Check that the README renders: the Mermaid diagram near the top is drawn as a diagram and not shown as code, the figures from `docs/assets/`, the explorer screenshot from `docs/explorer/screens/` and the two screenshots from `docs/screenshots/` are displayed, the explorer link works if you pasted one, and the link to `docs/model_card.md` opens.
+- Check that the README renders: the animation at the top, the explorer screenshots from `docs/explorer/screens/`, the figures from `docs/assets/` and the two screenshots from `docs/screenshots/` are displayed, the explorer link works if you pasted one, and the link to `docs/model_card.md` opens.
 - A judge who opens the bare repository address sees the default branch. Either submit the `/tree/SlayHacks` link above, or make `SlayHacks` the default branch under Settings, Branches. Check which README a logged-out visitor sees first.
 - Optional, 10 minutes and about 1 GB of free disk space (check with `df -h ~` first; the disk of this Mac is nearly full): confirm that a stranger can install and test the project from the public repository, then delete the clone.
 
@@ -123,7 +123,7 @@ rm -rf "$CHECK"
 - The workflow in `.github/workflows/ci.yml` now starts on a push to `SlayHacks`. It runs the linter, the type checker, the tests and `make figures` on Linux, once with Python 3.11 and once with Python 3.12, with a limit of 90 minutes.
 - The commit pushed at 01:37 already held this trigger, so that push probably started a first run; the assistant does not open GitHub and does not know its result. Your push of step 5 starts another one. Every result quoted in the text was produced on this Mac; see the hand-over note for the run on Python 3.11.
 - Expect a red cross on the Python 3.11 job of that first run. The commit pushed at 01:37 does not have the four code edits for Python 3.11, and without them part of the tests failed on Python 3.11 on this Mac. Commit `20cc075`, which you pushed later that morning, carries the edits, so the run it started is the first one that can pass on both Python versions.
-- Do not wait for it. A red cross there on Linux or on Python 3.11 is a known open risk and does not block the submission. The "Limitations" section of `submission/devpost.md` and the Quickstart of `README.md` already say that the workflow probably ran once, that its result is not known to us and that Linux counts as untested.
+- Do not wait for it. A red cross there on Linux or on Python 3.11 is a known open risk and does not block the submission. The "Limitations" section of `submission/devpost.md` and the section "Run it" of `README.md` already say that the workflow probably ran once, that its result is not known to us and that Linux counts as untested.
 - If the run of your own push has finished and is green when you fill in the form, you may change those sentences to say that the checks pass on Linux with both Python versions. If it failed or is still running, leave them as they are. A result of the earlier run says nothing about the code you push in step 5.
 
 ## 7. Record and upload the video (50 min)
@@ -161,8 +161,8 @@ for v in break coverage classifier; do
 done
 ```
 
-- The current three files are in the dark theme, and the documents describe them so. The command above takes the light theme; to keep the dark theme, write `preferredColorScheme=0` in place of `preferredColorScheme=1` (not tested by the assistant), or change "dark theme" to "light theme" in `submission/devpost.md`, `README.md` and `docs/explorer/README.md` after a light retake. The stage itself is dark in both themes.
-- The README shows `explorer_break.png` near its top, so if you retake the files, do it before the push of step 5.
+- The current three files are in the dark theme, and the documents describe them so. The command above takes the light theme; to keep the dark theme, write `preferredColorScheme=0` in place of `preferredColorScheme=1` (not tested by the assistant), or change "dark theme" to "light theme" in `submission/devpost.md` and `docs/explorer/README.md` after a light retake. The stage itself is dark in both themes.
+- The README shows `explorer_coverage.png` and `explorer_classifier.png` in its screenshots table, so if you retake the files, do it before the push of step 5.
 - Add the figures from `docs/assets/` that tell the story fastest: `hero.png`, `coverage_matrix.png`, `undetected_faults.png`, `diagnosis_confusion.png`.
 - Optional, taken by hand: the assistant answering. None of the four dashboard screenshots shows it, because they were taken without a key. Run `make app` with your key set, choose the fault "Target finding becomes jittery", press "Run a node survey and diagnose", then "Explain these results". When the text has finished, capture the lower part of the page (on a Mac: Shift-Command-4, then drag over the panels "What is the likely cause?" and "Ask about these results"). Keep the grey caption that says the text is generated and may be wrong in the picture.
 
@@ -223,3 +223,11 @@ git log --format="%ad %h %s" --date=iso -- docs/assets docs/model_card.md docs/e
 | What a request to the language model holds; the limit of 8000 tokens; the model id | `src/radotester/assistant.py` |
 | The 13 live requests of 25 December: one test request (first text after about 6 seconds, complete after about 12 seconds, 1,743 characters) and two rounds of six recorded explanations, the first of which was discarded | The hand-over note. The six answers of the second round are in `docs/explorer/data/assistant_answers.json`; the test request and the discarded round are not in the repository |
 | "2,393 tests", "just under 4 minutes" (3 minutes 46 seconds), "about 9 minutes" (all 11 figures in 9 minutes 5 seconds) | The assistant's full runs on the quiet machine at about 04:00 on 25 December; the hand-over note. The last line of `make test` prints the count |
+
+## After the submission: later work
+
+Nothing here is needed for the submission. Do these after it, one at a time.
+
+- [ ] **Gravity sag as an error source.** The arm's joints and links bend a little under the arm's own weight and the weight of the radiation source, so the source sits lower than the kinematics say, by an amount that depends on the pose. It is not modelled yet. Add it on `main`, as part of the kinematics milestone, with stiffness values read from `configs/` with a source comment, or `TODO(verify)` and a conservative placeholder where no source is found, plus tests. On `SlayHacks` it would change every simulated number (error budget, coverage study, classifier study, explorer data), so it belongs in the redo on `main`, not in the submission.
+- [ ] **Redo milestones M3 to M7 on `main`**, one at a time with a stop and report after each, using `SlayHacks` as a draft.
+- [ ] **The recording script stays local.** `scripts/record_assistant_answers.py` is ignored by git from 25 December on, but earlier pushed commits still hold it. Rewrite the history only if it must disappear from GitHub entirely; nothing in it is secret.

@@ -1573,7 +1573,7 @@ thead th {
 
   .stage-canvas {
     position: static;
-    height: max(300px, 80vw);
+    height: max(420px, 112vw);
   }
 
   .stage-buttons,
