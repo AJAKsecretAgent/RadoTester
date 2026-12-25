@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>RadoTester: which machine faults slip through routine QA in robotic radiosurgery</title>
+<meta name="description" content="Break a simulated radiosurgery machine and see which routine QA tests notice. An open-source simulator of a generic robotic radiosurgery machine, its five routine QA tests, a fault-coverage study and a fault classifier. Research simulation, not clinical software.">
+<link rel="canonical" href="https://ajaksecretagent.github.io/RadoTester/">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="site.css">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="RadoTester">
+<meta property="og:title" content="RadoTester: which machine faults slip through routine QA">
+<meta property="og:description" content="Break a simulated radiosurgery machine and see which routine QA tests notice. Research simulation, not clinical software.">
+<meta property="og:url" content="https://ajaksecretagent.github.io/RadoTester/">
+<meta property="og:image" content="https://ajaksecretagent.github.io/RadoTester/assets/hero.png">
+<meta property="og:image:width" content="1600">
+<meta property="og:image:height" content="1000">
+<meta property="og:image:alt" content="A rendered scene of the simulated treatment room: a generic six-joint robot arm holding a radiation source over a couch, the planned beam positions as dots with lines to the target, and two X-ray sources above two flat detectors.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="RadoTester: which machine faults slip through routine QA">
+<meta name="twitter:description" content="Break a simulated radiosurgery machine and see which routine QA tests notice. Research simulation, not clinical software.">
+<meta name="twitter:image" content="https://ajaksecretagent.github.io/RadoTester/assets/hero.png">
+<meta name="twitter:image:alt" content="A rendered scene of the simulated treatment room: a generic six-joint robot arm holding a radiation source over a couch, the planned beam positions as dots with lines to the target, and two X-ray sources above two flat detectors.">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the text</a>
+
+<header class="masthead col">
+  <p class="kicker">Research simulation, not clinical software</p>
+  <h1>RadoTester</h1>
+  <p class="claim">Break a simulated radiosurgery machine and see which routine QA tests notice.</p>
+  <p class="summary">An open-source Python simulator of a generic robotic radiosurgery machine, its five routine quality assurance (QA) tests, a fault-coverage study and a fault classifier.</p>
+  <ul class="primary-links">
+    <li><a href="explorer/">Open the explorer</a></li>
+    <li><a href="https://github.com/AJAKsecretAgent/RadoTester/tree/SlayHacks">Source code</a></li>
+  </ul>
+</header>
+
+<figure class="stage" aria-labelledby="fig1-caption">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="explorer/screens/explorer_break.png" width="1440" height="1100">
+    <img src="explorer/screens/stage.gif" width="960" height="569" alt="The explorer's first view with the joint 1 angle sensor reading wrong by 1&nbsp;mrad. At the top, a Fail badge, 1.57&nbsp;mm off plan against a 0.95&nbsp;mm limit, 3 of 5 tests catch it, and the classifier names the right fault. Below, a schematic six-joint arm moves the radiation source over the planned beam positions, the planned beam dashed and the delivered beam solid, the broken joint ringed. A target diagram on the right shows where each beam passed the target, and the five routine tests along the bottom are marked Pass or Fail with their readings.">
+  </picture>
+  <figcaption id="fig1-caption"><b>Figure 1.</b> The first view of the <a href="explorer/">explorer</a>, with one fault put into the simulated machine: the angle sensor of joint 1 reads wrong by 1&nbsp;mrad. A schematic six-joint arm carries the radiation source through the 140 planned beam positions; at each one the planned beam is dashed and the delivered beam solid, with the miss enlarged so that it can be seen. The broken joint is ringed. The line at the top is the verdict: the dose lands 1.57&nbsp;mm off plan against a 0.95&nbsp;mm limit, 3 of the 5 routine tests catch it, and the classifier names the right fault. The five tests are listed along the bottom. The arm's pose is illustrative. With reduced motion turned on, a still of the same machine is shown.</figcaption>
+</figure>
+
+<main id="main">
+
+<section class="col" aria-labelledby="problem">
+  <h2 id="problem"><span class="num">1</span>The problem</h2>
+  <p>Robotic radiosurgery treats small targets with many narrow radiation beams. A robot arm carries the radiation source from position to position, two X-ray cameras locate the target, and every beam must cross at it. Clinics check the machine with scheduled QA tests whose tolerances are below a millimetre: in the end-to-end test the centre of the dose must lie within 0.95&nbsp;mm of the target. Each test only says pass or fail, the 2011 task group report notes that the daily checks cannot distinguish the source of a misalignment, and I found no map of which machine faults slip through which tests, or from what size.</p>
+</section>
+
+<section class="col" aria-labelledby="how">
+  <h2 id="how"><span class="num">2</span>How it works</h2>
+  <ol class="steps">
+    <li><strong>Build the machine.</strong> A generic six-joint arm carries the radiation source to 140 planned beam positions, 800&nbsp;mm from the target. Two X-ray cameras image four markers, and a rigid fit gives the target's position and orientation.</li>
+    <li><strong>Draw a machine in working order.</strong> Seven everyday error sources get assumed sizes, set to match published measurements or to sit inside published tolerances. Nothing was tuned to an end-to-end result.</li>
+    <li><strong>Break one part.</strong> A catalogue of 17 faults, from joint angle sensors and link lengths to a warm arm, a moved camera and a biased target finding, each at ten sizes.</li>
+    <li><strong>Deliver and read the dose.</strong> The beams are summed on two virtual films, and the offset of the dose centre and the width of the dose edge are read off.</li>
+    <li><strong>Run the five tests</strong>: a daily quick aim check, a monthly end-to-end film test, a quarterly laser check, a yearly arm path check and a monthly dose pattern check. All five run on 100 simulated machines, and the three that need no film on 400 more. A test catches a fault at a size when it fails in at least 95 % of its trials.</li>
+    <li><strong>Survey and classify.</strong> A survey of every beam position feeds a small neural network that names the fault or declines to answer (section 4).</li>
+  </ol>
+  <p>Every assumption is held as YAML in <code>configs/</code>, each value with its source. All figures are regenerated by <code>make figures</code>, and the explorer's data by <code>make explorer-data</code> from a seed.</p>
+</section>
+
+<section aria-labelledby="found">
+  <div class="col">
+    <h2 id="found"><span class="num">3</span>What I found</h2>
+    <p>All numbers are simulated (shipped run, seed 0). They describe this model, not any real machine.</p>
+
+    <h3>Fifteen of seventeen faults are caught by their designed test</h3>
+    <p>On machines at the error budget, 15 of 17 faults are caught by their designed test at the 95 % level. The exceptions are the shift and the tilt of one camera: the daily check catches a 3&nbsp;mm shift of one camera in about nine of ten occurrences, and a 2&nbsp;mrad tilt in 94.4 % of 500&nbsp;trials, too close to call. Registration noise counts among the 15 on an entry too close to call. Without a fault no test failed: 0 of 500 runs per film-free test, 0 of 100 per film test.</p>
+  </div>
+  <figure class="fig">
+    <a class="figlink" href="assets/coverage_matrix.png" title="Open the figure at full size"><img src="assets/coverage_matrix.png" width="1800" height="1560" loading="lazy" alt="Coverage matrix of 17 faults, one per row, against the five QA tests, one per column. Each cell gives the smallest fault size that the test fails in at least 95 % of its trials, or, hatched, the largest share of trials it fails where it stays below 95 % over the whole range. An asterisk marks undecided entries. A last column gives the days to detection at the largest size: 1 for most faults, 30 for the encoder offset of joint 3, 365 for thermal growth of the links, and below 95 % for the shift and the tilt of one imager. Rows are coloured by error source."></a>
+    <figcaption><span class="label">Figure 2.</span> Simulated coverage matrix: 17 faults against the five tests (500&nbsp;trials for the three film-free tests, 100 for the two film tests). Each cell gives the smallest fault size that the test catches; an asterisk marks an entry too close to call with these trials. The row "stale path calibration" is drawn in the colour whose key says "joint encoder offset", because the fault catalogue groups it with the encoder offsets.</figcaption>
+  </figure>
+
+  <div class="col">
+    <h3>A warm arm is caught only by the yearly test</h3>
+    <p>Thermal growth of the arm's links is caught only by the annual arm path check, from 21 to 24&nbsp;K (95.6 % of 500&nbsp;trials at 21&nbsp;K, too close to call; 100 % at 24&nbsp;K), and only under its per-node limit. The model fails that test when any beam position misses by 0.5&nbsp;mm or more; scored by the RMS alone, which is the 2025 addendum's acceptable tier, the test fails in 11 of 500&nbsp;trials at 21&nbsp;K. A fault like this one goes unnoticed until the yearly test next runs.</p>
+  </div>
+  <figure class="fig">
+    <a class="figlink" href="explorer/screens/stage_thermal.png" title="Open the figure at full size"><img src="explorer/screens/stage_thermal.png" width="1440" height="900" loading="lazy" alt="The explorer with the broken part set to Arm warms up and grows, size 24&nbsp;K. The verdict line reads Pass, 0.46&nbsp;mm off plan with a limit of 0.95&nbsp;mm, 1 of 5 tests catches it, classifier names the right fault. The arm is drawn in orange with a ring on one link. Along the bottom, four tests pass and the arm path check fails."></a>
+    <figcaption><span class="label">Figure 3.</span> One simulated machine with the arm warmed by 24&nbsp;K: the dose lands 0.46&nbsp;mm off plan, inside the 0.95&nbsp;mm limit, and only the yearly arm path check fails. The classifier names the right fault. Figure 2 gives the rates over many machines.</figcaption>
+  </figure>
+
+  <div class="col">
+    <h3>Blur passes both film tests</h3>
+    <p>A fault can blur the dose without moving it. Registration noise, a random error in finding the target, at 1.4&nbsp;mm widens the dose edge by 0.47&nbsp;mm and moves the centre by 0.30&nbsp;mm, and passes both film tests at every size tried. Figure 4 shows the reason: an error that is the same for every beam moves the dose, while an error drawn anew for each beam blurs it, and a test that reads the dose centre does not see the blur.</p>
+  </div>
+  <figure class="fig">
+    <a class="figlink" href="assets/systematic_vs_random.png" title="Open the figure at full size"><img src="assets/systematic_vs_random.png" width="1800" height="1200" loading="lazy" alt="Three simulated dose maps on one film, each with its 70 % dose line and the plan's line dashed. Plan with no error: centroid shift 0.00&nbsp;mm, 80 % to 50 % width 2.77&nbsp;mm. Systematic error of 2&nbsp;mm on every beam: centroid shift 2.02&nbsp;mm, width 2.79&nbsp;mm, the circle visibly moved. Random error of 2&nbsp;mm RMS per beam: centroid shift 0.09&nbsp;mm, width 3.11&nbsp;mm, the circle in place. Below, dose profiles along one axis: the systematic curve is shifted sideways, the random curve has slightly softer edges."></a>
+    <figcaption><span class="label">Figure 4.</span> Simulated dose for a 2&nbsp;mm error in the target estimate. The same for every beam, it moves the dose centre by 2.02&nbsp;mm with an edge of 2.79&nbsp;mm. Drawn anew per beam, it moves the centre by 0.09&nbsp;mm and widens the edge to 3.11&nbsp;mm. The plan's edge is 2.77&nbsp;mm.</figcaption>
+  </figure>
+
+  <div class="col">
+    <h3>What passes all five tests does little to the dose in this model</h3>
+    <p>For each fault I took the largest size at which no single test reaches 95 % and kept only the occurrences that pass all five tests. Their dose shift stays below 0.95&nbsp;mm by construction, since the end-to-end test measures it. Their loss of target coverage is under one point on average and a few points at most in a single occurrence (shipped run: 0.48&nbsp;points on average and 1.10 at most; an independent check with 300&nbsp;trials: 0.8 and 3.0). These are sample values from few trials, not bounds.</p>
+  </div>
+  <figure class="fig">
+    <a class="figlink" href="assets/undetected_faults.png" title="Open the figure at full size"><img src="assets/undetected_faults.png" width="1800" height="1240" loading="lazy" alt="Three panels for each of the 17 faults, taken at the largest size at which no single test fails in 95 % of its trials. Left: how many of 100 paired trials pass all five tests, from 4 for registration noise at 1.8&nbsp;mm to 92 for an encoder offset of joint 1 at 0.2&nbsp;mrad; hatched bars mark the shift and the tilt of one imager, taken at the end of their range. Middle: the dose shift in those trials, mean and largest, none above the dashed 0.95&nbsp;mm tolerance. Right: their loss of target coverage, mean and largest, with the mean of all 100&nbsp;trials printed in grey. Rows are coloured by error source."></a>
+    <figcaption><span class="label">Figure 5.</span> Simulated occurrences that pass all five tests: how many of 100 paired trials, their dose shift and their loss of target coverage. Stale path calibration is again drawn in the colour of the joint encoder offsets.</figcaption>
+  </figure>
+</section>
+
+<section aria-labelledby="ai">
+  <div class="col">
+    <h2 id="ai"><span class="num">4</span>The AI</h2>
+
+    <h3>A fault classifier that reads a survey, not the test results</h3>
+    <p>A failed test does not say what is wrong. The classifier tries to. It reads a simulated survey of every beam position: how far the beam and the alignment laser miss at each of the 140 positions, plus four numbers on how well the two cameras agree, 564 numbers in all. A small scikit-learn neural network (hidden layers of 256 and 128&nbsp;units) names the most likely of 18 classes: "no fault" or one of the 17 faults. Such a survey is not one of the routine QA tests.</p>
+
+    <p><strong>How I evaluated it.</strong> The 27,000 training, 5,400 validation and 9,000 test surveys come from separate seed branches and share no machine, fault or noise draw. On the 9,000 held-out surveys it names the exact fault in 83.3 % [82.5 to 84.1] and the fault or its look-alike in 95.9 % [95.4 to 96.3], against 71.5 % for a fair baseline (logistic regression on the numbers and their absolute values) and 5.6 % for chance. After development I froze the protocol and repeated the study on a new seed; its headline numbers moved by 0.9&nbsp;points or less. Two of its three look-alike pairs are equivalent in kind in this survey; the third is a limit of the network.</p>
+
+    <p><strong>When it abstains.</strong> It answers only when the summed probability of its best pair reaches 0.916, the smallest threshold at which at least 99 % of answered validation surveys are in the right pair. On the test surveys it then answers 89.6 %, and 98.9 % of its answers are in the right pair. The cost falls on machines without a fault: it leaves 37.4 % of them unanswered. The <a href="https://github.com/AJAKsecretAgent/RadoTester/blob/SlayHacks/docs/model_card.md">model card</a> holds the full record.</p>
+  </div>
+  <figure class="fig">
+    <a class="figlink" href="assets/diagnosis_confusion.png" title="Open the figure at full size"><img src="assets/diagnosis_confusion.png" width="1800" height="1640" loading="lazy" alt="Confusion matrix of the fault classifier on 9000 simulated test surveys, 18 classes, true fault by row and named fault by column. The diagonal is 96 to 100 % for encoder offsets, thermal growth, link length and stale calibration. Three outlined two-by-two blocks mark the pairs that are confused with each other. Exact fault named in 83.3 %, fault or its group in 95.9 %."></a>
+    <figcaption><span class="label">Figure 6.</span> Simulated confusion matrix of the classifier on 9000 held-out surveys, with the three confused pairs outlined.</figcaption>
+  </figure>
+
+  <div class="col">
+    <h3>An optional plain-language assistant, local only</h3>
+    <p>The local Streamlit dashboard can ask a language model, <code>claude-opus-5-5</code> through the Anthropic API, to explain the page in everyday words. When the user asks a question, it sends the page's results as JSON, the question and the conversation; no file path, user name, host name or patient data. Answers are labelled as generated, possibly wrong and not clinical advice. It runs locally only: the assistant is part of the dashboard, which binds to <code>localhost</code> and takes its key from the environment or a git-ignored file, and it is not part of these hosted pages, which send nothing to a language model.</p>
+    <p>The explorer instead shows six recorded answers, each with a reviewer's note: the numbers agree, and four answers contain five wrong or unsupported statements. This shows the assistant works; it is not an evaluation.</p>
+  </div>
+</section>
+
+<section class="col limits" aria-labelledby="limits">
+  <h2 id="limits"><span class="num">5</span>Limitations</h2>
+  <p class="disclaimer"><strong>Research simulation, not clinical software.</strong> Every number here describes this model, not any real machine or patient, and nothing in it may be used to decide whether a real machine can treat. It is not a medical device.</p>
+  <ul>
+    <li><strong>No physicist review.</strong> No medical physicist has reviewed the work, and it has not been validated on any real machine. Every review, including three independent audits, was done by AI agents, not by people.</li>
+    <li><strong>The machine is generic and the dose is geometric.</strong> No scatter, tissue heterogeneity, dose error or target motion; the arm is no vendor's and the imaging geometry is illustrative.</li>
+    <li><strong>The simulated machine is more accurate than real ones.</strong> Over 4000 deliveries the end-to-end offset has a mean of 0.19&nbsp;mm and a 95th percentile of 0.36&nbsp;mm, lower than the 0.3 to 0.7&nbsp;mm published for well-calibrated systems. The likely reason, not tested, is that the model leaves out contributors of a real test such as film and phantom set-up.</li>
+    <li><strong>The error sizes are assumptions.</strong> The budget, fault ranges, survey noise and the 95 % level are this project's choices, marked <code>TODO(verify)</code> in <code>configs/</code>.</li>
+    <li><strong>One fault at a time.</strong> Coverage never combines faults, and what passes all five tests rests on 100 paired trials.</li>
+    <li><strong>The survey is simulated.</strong> The classifier knows only its simulator and says nothing about real machines. It names one of 18 classes even for a fault it has never seen.</li>
+    <li><strong>Machine faults are one part of the risk.</strong> Many errors in radiation therapy are failures of workflow and process, not of devices.</li>
+  </ul>
+</section>
+
+<section class="col" aria-labelledby="refs">
+  <h2 id="refs"><span class="num">6</span>References</h2>
+  <ol class="refs">
+    <li>Dieterich S, Cavedon C, Chuang CF, et al. Report of AAPM TG 135: quality assurance for robotic radiosurgery. Med Phys. 2011;38(6):2914-36. <a href="https://doi.org/10.1118/1.3579139">doi:10.1118/1.3579139</a></li>
+    <li>Wang L, Descovich M, Wilcox EE, Yang J, Cohen AB, Fuerweger C, Prabhu A, Garrett JA, Taylor DD Jr, Noll M, Dieterich S. AAPM task group report 135.B: Quality assurance for robotic radiosurgery. Med Phys. 2025;52(1):45-76. <a href="https://doi.org/10.1002/mp.17478">doi:10.1002/mp.17478</a></li>
+  </ol>
+  <p class="note">The test models use the tolerances of the 2025 addendum. The full list of 18 references, with the method and every result, is in the <a href="https://github.com/AJAKsecretAgent/RadoTester/blob/SlayHacks/docs/whitepaper.md">whitepaper</a>.</p>
+</section>
+
+</main>
+
+<footer class="col">
+  <p>I built RadoTester for the SlayHacks hackathon between 23 and 25 December 2026. The code was written with Claude Code under my direction. 2,393 unit and property-based tests passed on Python 3.12 and 3.11 on 25 December 2026; a fresh clone runs 2,375 of them and skips the 18 tests of a recording script that is kept out of the repository.</p>
+  <ul>
+    <li><a href="https://github.com/AJAKsecretAgent/RadoTester/blob/SlayHacks/docs/whitepaper.md">Whitepaper</a></li>
+    <li><a href="https://github.com/AJAKsecretAgent/RadoTester/blob/SlayHacks/docs/model_card.md">Model card</a></li>
+    <li><a href="https://github.com/AJAKsecretAgent/RadoTester/tree/SlayHacks">Source code</a></li>
+    <li><a href="explorer/">Explorer</a></li>
+    <li><a href="https://github.com/AJAKsecretAgent/RadoTester/blob/SlayHacks/LICENSE">MIT License</a></li>
+  </ul>
+</footer>
+</body>
+</html>
