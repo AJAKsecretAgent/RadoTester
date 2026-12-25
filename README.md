@@ -43,7 +43,7 @@ RadoTester was built for the SlayHacks hackathon between 23 and 25 December 2026
 ## Why it matters
 
 - **The tolerances are sub-millimetre, and a test only says pass or fail.** In the end-to-end test the dose centre must lie within 0.95 mm of the target. A failed test does not say what is wrong; the 2011 task group report on robotic radiosurgery QA notes that the daily checks cannot distinguish the source of a misalignment.
-- **We found no map of which faults slip through which tests.** RadoTester puts 17 faults at ten sizes each on simulated machines and records which of the five tests fail, as a coverage matrix with intervals.
+- **I found no map of which faults slip through which tests.** RadoTester puts 17 faults at ten sizes each on simulated machines and records which of the five tests fail, as a coverage matrix with intervals.
 - **Passing every test is not the same as no dose error.** For each fault it keeps only the occurrences that pass all five tests and measures what they do to the dose: the shift of its centre and the loss of target coverage.
 - **A classifier names the fault** from a simulated survey of all 140 beam positions, or declines to answer when unsure.
 - **The uncertainty is shown, not hidden.** Every share carries a 95 % interval, entries too close to call carry an asterisk, the classifier has a fair baseline, and three audits overturned five claims before submission.
@@ -57,7 +57,7 @@ RadoTester was built for the SlayHacks hackathon between 23 and 25 December 2026
 5. **Run the five tests.** `qa.checks.run_suite` runs the daily quick aim check, the monthly full treatment rehearsal (end-to-end film test), the quarterly laser pointer check, the yearly arm path check and the monthly dose pattern check (gamma 2 %/2 mm). `coverage.analysis.coverage_analysis` repeats this on 100 machines, plus 400 for the film-free tests. A test catches a fault at a size when it fails in at least 95 % of its trials.
 6. **Survey and classify.** `diagnose.survey.node_survey` records how far the beam and the alignment laser miss at every node, plus four camera-agreement numbers: 564 numbers. A small scikit-learn network (`diagnose.model.fit_model`) names the most likely of 18 classes or abstains.
 
-## What we found
+## What I found
 
 All numbers are simulated (shipped run, seed 0).
 
@@ -105,7 +105,7 @@ make typecheck      # mypy --strict on src/
 
 The dashboard binds to `localhost` only, because it has no login and can spend the owner's key. To turn the assistant on, set `ANTHROPIC_API_KEY` or put the key on the first line of a git-ignored file named `token.txt` in the project root. Never commit a key.
 
-Local runs used Python 3.12; a fresh clone on Python 3.11 also passed the style check, the strict type check and all tests, but did not regenerate the figures. The workflow in [.github/workflows/ci.yml](.github/workflows/ci.yml) runs on pushes to `main` and `SlayHacks` and on pull requests; it probably ran once, its result is not known to us, and Linux counts as untested. On Linux without a display, set `MUJOCO_GL=egl`.
+Local runs used Python 3.12; a fresh clone on Python 3.11 also passed the style check, the strict type check and all tests, but did not regenerate the figures. The workflow in [.github/workflows/ci.yml](.github/workflows/ci.yml) runs on pushes to `main` and `SlayHacks` and on pull requests; it probably ran once, its result is not known to me, and Linux counts as untested. On Linux without a display, set `MUJOCO_GL=egl`.
 
 ## Repo layout
 

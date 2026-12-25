@@ -14,7 +14,7 @@ In robotic radiosurgery a linear accelerator (linac) is carried by a robot arm t
 
 Each test reports pass or fail. The 2011 task group report notes that the daily checks cannot distinguish the source of a misalignment [2], and a risk-analysis report notes the lack of hard data that relate the size of an error to its occurrence, severity and detectability [4]. The open question is concrete: which faults slip through which tests, from what size, and what dose error goes unnoticed? A second question follows: can a model name the fault from a richer measurement?
 
-We found no open-source simulator that combines robot kinematics, stereo X-ray locating, dose and the routine QA tests, and no published fault classifier for the machine QA of robotic radiosurgery: absence of evidence, not proof. Open-source tools exist for QA image analysis [5] and dose calculation [6]. The closest classifiers we know of were trained on simulated patient-specific QA data for conventional delivery [15, 16].
+I found no open-source simulator that combines robot kinematics, stereo X-ray locating, dose and the routine QA tests, and no published fault classifier for the machine QA of robotic radiosurgery: absence of evidence, not proof. Open-source tools exist for QA image analysis [5] and dose calculation [6]. The closest classifiers I know of were trained on simulated patient-specific QA data for conventional delivery [15, 16].
 
 ## 2 System
 
