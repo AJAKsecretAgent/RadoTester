@@ -16,6 +16,8 @@ from pydantic import ValidationError
 from scipy.spatial.transform import Rotation
 
 from radotester.configio import ConfigModel, PoseConfig
+from radotester.coverage.config import load_coverage_config
+from radotester.diagnose.settings import load_diagnosis_config
 from radotester.dose.model import load_dose_config
 from radotester.errors.faults import load_faults_config
 from radotester.imaging.model import load_imaging_config
@@ -51,6 +53,8 @@ LOADERS: dict[str, Loader] = {
     "errors.yaml": load_error_budget_config,
     "qa_tolerances.yaml": load_qa_config,
     "faults.yaml": load_faults_config,
+    "coverage.yaml": load_coverage_config,
+    "diagnosis.yaml": load_diagnosis_config,
 }
 
 # One real number of every kind the robot and node files hold: table entries,

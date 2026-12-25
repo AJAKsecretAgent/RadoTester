@@ -3,9 +3,10 @@
 The script is loaded from its file and run for real. Each builder is compared
 with the library called directly on the same configuration with the same
 seed, and a whole run is redirected to a temporary directory. The builders
-that simulate thousands of deliveries, and the whole run, read a copy of the
-shipped configuration in which only the numbers of deliveries are smaller, so
-that they run the script's own code in seconds.
+that simulate thousands of deliveries or fit the classifiers, and the whole
+run, read a copy of the shipped configuration in which only the numbers of
+deliveries, of samples and of fits are smaller, so that they run the script's
+own code in seconds.
 """
 
 import importlib.util
@@ -19,6 +20,10 @@ import pytest
 import yaml
 from PIL import Image
 
+from radotester.coverage.analysis import coverage_analysis, load_coverage_study
+from radotester.coverage.config import load_coverage_config
+from radotester.diagnose.settings import load_diagnosis_settings
+from radotester.diagnose.study import diagnosis_study
 from radotester.errors.state import MachineState
 from radotester.imaging.model import ImagingModel
 from radotester.montecarlo.budget import (
@@ -44,6 +49,11 @@ from radotester.simulation import (
 )
 from radotester.viz.blur_figure import draw_blur_figure
 from radotester.viz.budget_figure import draw_budget_figure, draw_histogram_figure
+from radotester.viz.coverage_figure import (
+    draw_coverage_matrix_figure,
+    draw_undetected_figure,
+)
+from radotester.viz.diagnosis_figure import draw_confusion_figure, draw_nodes_figure
 from radotester.viz.dose_figure import draw_dose_figure, film_view
 from radotester.viz.figures_config import (
     histogram_run_settings,
@@ -58,7 +68,10 @@ from radotester.viz.style import save_png
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT_PATH = REPO_ROOT / "scripts" / "make_figures.py"
 
-# The files a run writes, in the order of the builders that write them.
+# The small networks stop at their iteration limit before they converge.
+pytestmark = pytest.mark.filterwarnings("ignore::sklearn.exceptions.ConvergenceWarning")
+
+# The files the figure builders write, in the order of the builders.
 FIGURE_FILES = (
     "hero.png",
     "localization_error.png",
@@ -69,12 +82,25 @@ FIGURE_FILES = (
     "nodes.gif",
 )
 
+# The files each study builder writes, in the order of the builders.
+COVERAGE_FILES = ("coverage_matrix.png", "undetected_faults.png")
+DIAGNOSIS_FILES = ("diagnosis_confusion.png", "diagnosis_nodes.png")
+RUN_FILES = FIGURE_FILES + COVERAGE_FILES + DIAGNOSIS_FILES
+
 # What the small configuration holds instead of the shipped values, by file,
 # section and field: a few deliveries, run in the calling process, in the two
-# figures that simulate thousands; fewer noise trials and fewer frames; and
+# figures that simulate thousands; fewer noise trials and fewer frames;
 # another end-to-end tolerance in mm, inside the spread of the simulated
-# offsets, so that a tolerance that is not read from the file shows.
+# offsets, so that a tolerance that is not read from the file shows; one
+# trial of each fault at its largest magnitude in the coverage analysis; and
+# a few samples, two small networks and two node counts in the classifier
+# study, both run in the calling process.
 SMALL_TOLERANCE_MM = 0.2
+SMALL_NETWORKS = [
+    {"hidden_layer_sizes": [8], "alpha": 1.0e-4},
+    {"hidden_layer_sizes": [12], "alpha": 1.0e-4},
+]
+SMALL_SETS = {"train_per_class": 6, "validation_per_class": 3, "test_per_class": 2}
 SMALL_VALUES: dict[str, dict[str, dict[str, Any]]] = {
     "figures.yaml": {
         "localization": {"trial_count": 20},
@@ -88,6 +114,24 @@ SMALL_VALUES: dict[str, dict[str, dict[str, Any]]] = {
     },
     "scene.yaml": {"animation": {"frame_count": 3}},
     "qa_tolerances.yaml": {"end_to_end": {"tolerance_mm": SMALL_TOLERANCE_MM}},
+    "coverage.yaml": {
+        "run": {"trial_count": 1, "magnitude_steps": 1, "worker_count": 1}
+    },
+    "diagnosis.yaml": {
+        "data": {"full": SMALL_SETS, "worker_count": 1},
+        "model": {
+            "candidates": SMALL_NETWORKS,
+            # The shipped index points into the full candidate list.
+            "selected": 0,
+            "max_iter": 30,
+            "logistic_max_iter": 20,
+        },
+        "evaluation": {
+            "node_counts": [2, 5],
+            "random_draw_count": 2,
+            "signature_draw_count": 8,
+        },
+    },
 }
 
 
@@ -141,6 +185,62 @@ def small_script(
     return script
 
 
+@pytest.fixture(scope="module")
+def small_coverage_figures(
+    small_config_dir: Path,
+    small_simulator: Simulator,
+    tmp_path_factory: pytest.TempPathFactory,
+) -> dict[str, bytes]:
+    """Return the two coverage figures as the library draws the small analysis."""
+    config = load_coverage_config(small_config_dir / "coverage.yaml").run
+    study = load_coverage_study(small_simulator, small_config_dir)
+    analysis = coverage_analysis(study, config)
+    sizes = load_figures_config(small_config_dir / "figures.yaml").coverage
+    figures = (
+        draw_coverage_matrix_figure(
+            analysis.matrix, analysis.faults, sizes.matrix_size_px
+        ),
+        draw_undetected_figure(
+            analysis.slip_through, analysis.faults, sizes.undetected_size_px
+        ),
+    )
+    out_dir = tmp_path_factory.mktemp("coverage")
+    return {
+        name: save_png(figure, out_dir / name).read_bytes()
+        for name, figure in zip(COVERAGE_FILES, figures, strict=True)
+    }
+
+
+@pytest.fixture(scope="module")
+def small_diagnosis_figures(
+    small_config_dir: Path,
+    small_simulator: Simulator,
+    tmp_path_factory: pytest.TempPathFactory,
+) -> dict[str, bytes]:
+    """Return the two classifier figures as the library draws the small study."""
+    settings = load_diagnosis_settings(small_config_dir)
+    study = diagnosis_study(small_simulator, settings)
+    config = load_figures_config(small_config_dir / "figures.yaml").diagnosis
+    edges = settings.config.evaluation.fraction_bin_edges
+    figures = (
+        draw_confusion_figure(study, config),
+        draw_nodes_figure(study, edges, config.nodes_size_px),
+    )
+    out_dir = tmp_path_factory.mktemp("diagnosis")
+    return {
+        name: save_png(figure, out_dir / name).read_bytes()
+        for name, figure in zip(DIAGNOSIS_FILES, figures, strict=True)
+    }
+
+
+@pytest.fixture(scope="module")
+def small_study_figures(
+    small_coverage_figures: dict[str, bytes], small_diagnosis_figures: dict[str, bytes]
+) -> dict[str, bytes]:
+    """Return every figure of the small studies as the library draws it."""
+    return small_coverage_figures | small_diagnosis_figures
+
+
 def nominal_budget(config_dir: Path) -> ErrorBudget:
     """Return the nominal error budget held in ``config_dir``, in mm, rad and px."""
     return error_budget(load_error_budget_config(config_dir / "errors.yaml"))
@@ -173,6 +273,14 @@ def test_script_registers_one_builder_per_figure(script: ModuleType) -> None:
         script.build_nodes_animation,
     )
     assert len(builders) == len(FIGURE_FILES)
+
+
+def test_script_registers_one_study_builder_per_shared_computation(
+    script: ModuleType,
+) -> None:
+    builders = script.STUDY_BUILDERS
+
+    assert builders == (script.build_coverage_figures, script.build_diagnosis_figures)
 
 
 def test_script_reads_the_shipped_configuration_and_writes_to_the_assets(
@@ -372,30 +480,99 @@ def test_animation_builder_writes_a_looping_gif_of_the_configured_frames(
             assert gif.info["duration"] == animation.frame_duration_ms
 
 
+def test_coverage_builder_draws_both_figures_from_one_analysis_of_the_file(
+    small_script: ModuleType,
+    small_simulator: Simulator,
+    small_coverage_figures: dict[str, bytes],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    analyse = small_script.coverage_analysis
+    runs = []
+
+    def counted(study: Any, config: Any) -> Any:
+        runs.append(config)
+        return analyse(study, config)
+
+    monkeypatch.setattr(small_script, "coverage_analysis", counted)
+
+    built = small_script.build_coverage_figures(small_simulator, tmp_path / "built")
+
+    assert built == tuple(tmp_path / "built" / name for name in COVERAGE_FILES)
+    # The trials are run once for the two figures, as the file sets them.
+    config = load_coverage_config(small_script.CONFIG_DIR / "coverage.yaml")
+    assert runs == [config.run]
+    for path in built:
+        assert path.read_bytes() == small_coverage_figures[path.name], path.name
+
+
+def test_diagnosis_builder_draws_both_figures_from_one_study_of_the_file(
+    small_script: ModuleType,
+    small_simulator: Simulator,
+    small_diagnosis_figures: dict[str, bytes],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    study = small_script.diagnosis_study
+    runs = []
+
+    def counted(simulator: Simulator, settings: Any) -> Any:
+        runs.append(settings.config)
+        return study(simulator, settings)
+
+    monkeypatch.setattr(small_script, "diagnosis_study", counted)
+
+    built = small_script.build_diagnosis_figures(small_simulator, tmp_path / "built")
+
+    assert built == tuple(tmp_path / "built" / name for name in DIAGNOSIS_FILES)
+    # The data sets are drawn and the models fitted once for the two figures,
+    # as the file sets them.
+    assert runs == [load_diagnosis_settings(small_script.CONFIG_DIR).config]
+    for path in built:
+        assert path.read_bytes() == small_diagnosis_figures[path.name], path.name
+
+
+@pytest.fixture
+def two_runs(
+    small_script: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> tuple[dict[str, bytes], dict[str, bytes], str]:
+    """Return the files of two whole runs of the script and what they printed.
+
+    The first run writes to ``first/assets`` and the second to ``second``,
+    both under the temporary directory of the test.
+    """
+    first = run_into(small_script, monkeypatch, tmp_path / "first" / "assets")
+    second = run_into(small_script, monkeypatch, tmp_path / "second")
+    return first, second, capsys.readouterr().out
+
+
 @pytest.mark.usefixtures("opengl")
 def test_run_writes_exactly_the_registered_figures_from_the_seed_and_again_the_same(
     small_script: ModuleType,
     small_simulator: Simulator,
-    monkeypatch: pytest.MonkeyPatch,
+    small_study_figures: dict[str, bytes],
+    two_runs: tuple[dict[str, bytes], dict[str, bytes], str],
     tmp_path: Path,
-    capsys: pytest.CaptureFixture[str],
 ) -> None:
     script = small_script
-    first = run_into(script, monkeypatch, tmp_path / "first" / "assets")
-    second = run_into(script, monkeypatch, tmp_path / "second")
-    report = capsys.readouterr().out
+    first, second, report = two_runs
 
     direct = [
         build(small_simulator, tmp_path / "direct", seeded(script))
         for build in script.FIGURE_BUILDERS
     ]
-    assert sorted(first) == sorted(FIGURE_FILES)
+    assert sorted(first) == sorted(RUN_FILES)
     assert [path.name for path in direct] == list(FIGURE_FILES)
     for path in direct:
         assert first[path.name] == path.read_bytes(), path.name
+    for name, drawn in small_study_figures.items():
+        assert first[name] == drawn, name
     assert second == first
-    assert report.count(f"{len(FIGURE_FILES)} figure(s) written") == 2
-    for name in FIGURE_FILES:
+    assert report.count(f"{len(RUN_FILES)} figure(s) written") == 2
+    for name in RUN_FILES:
         assert str(tmp_path / "second" / name) in report
 
 
@@ -408,6 +585,7 @@ def test_run_loads_the_simulator_once_and_hands_it_to_every_builder(
 ) -> None:
     loaded_from = []
     received = []
+    studied = []
 
     def load(config_dir: Path) -> Simulator:
         loaded_from.append(config_dir)
@@ -417,8 +595,13 @@ def test_run_loads_the_simulator_once_and_hands_it_to_every_builder(
         received.append((given, out_dir, rng.bit_generator.state))
         return out_dir / "nothing"
 
+    def build_study(given: Simulator, out_dir: Path) -> tuple[Path, ...]:
+        studied.append((given, out_dir))
+        return (out_dir / "one", out_dir / "other")
+
     monkeypatch.setattr(small_script, "load_simulator", load)
     monkeypatch.setattr(small_script, "FIGURE_BUILDERS", (build, build, build))
+    monkeypatch.setattr(small_script, "STUDY_BUILDERS", (build_study, build_study))
     monkeypatch.setattr(small_script, "OUT_DIR", tmp_path)
 
     small_script.main()
@@ -426,8 +609,9 @@ def test_run_loads_the_simulator_once_and_hands_it_to_every_builder(
     fresh = seeded(small_script).bit_generator.state
     assert loaded_from == [small_config_dir]
     assert received == [(simulator, tmp_path, fresh)] * 3
+    assert studied == [(simulator, tmp_path)] * 2
 
 
 def test_no_builder_loads_a_simulator_or_a_room_of_its_own(script: ModuleType) -> None:
-    for build in script.FIGURE_BUILDERS:
+    for build in script.FIGURE_BUILDERS + script.STUDY_BUILDERS:
         assert not {"load_simulator", "load_room"} & set(build.__code__.co_names)

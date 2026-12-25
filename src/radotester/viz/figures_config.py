@@ -142,6 +142,33 @@ class E2EHistogramFigureConfig(ConfigModel):
     size_px: tuple[PositiveInt, PositiveInt]
 
 
+class CoverageFiguresConfig(ConfigModel):
+    """Sizes of the two figures of the coverage analysis as written in YAML.
+
+    ``matrix_size_px`` is the width and height of the coverage matrix and
+    ``undetected_size_px`` those of the ranking of the faults that pass every
+    test. What the analysis runs is in ``configs/coverage.yaml``.
+    """
+
+    matrix_size_px: tuple[PositiveInt, PositiveInt]
+    undetected_size_px: tuple[PositiveInt, PositiveInt]
+
+
+class DiagnosisFigureConfig(ConfigModel):
+    """Sizes of the two figures of the fault classifier as written in YAML.
+
+    ``confusion_size_px`` is the width and height of the confusion matrix and
+    ``nodes_size_px`` those of the accuracy against nodes measured and fault
+    size. ``min_cell_percent`` is the smallest share of a row, in per cent,
+    that is written in a cell of the matrix. What the study runs is in
+    ``configs/diagnosis.yaml``.
+    """
+
+    confusion_size_px: tuple[PositiveInt, PositiveInt]
+    nodes_size_px: tuple[PositiveInt, PositiveInt]
+    min_cell_percent: PositiveFloat
+
+
 class FiguresConfig(ConfigModel):
     """Schema of ``configs/figures.yaml``."""
 
@@ -150,6 +177,8 @@ class FiguresConfig(ConfigModel):
     systematic_vs_random: BlurFigureConfig
     error_budget: ErrorBudgetFigureConfig
     e2e_histogram: E2EHistogramFigureConfig
+    coverage: CoverageFiguresConfig
+    diagnosis: DiagnosisFigureConfig
 
 
 def load_figures_config(path: Path) -> FiguresConfig:

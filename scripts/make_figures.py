@@ -1,9 +1,11 @@
 """Regenerate every project figure into the assets directory.
 
-Each registered builder receives the simulator, loaded once for the whole run,
-the output directory and a freshly seeded generator, writes one file and
-returns its path, so the result does not depend on the order in which figures
-are built.
+Each registered figure builder receives the simulator, loaded once for the
+whole run, the output directory and a freshly seeded generator, writes one
+file and returns its path, so the result does not depend on the order in
+which figures are built. Each registered study builder receives the simulator
+and the output directory, runs one long computation, seeded by its own
+configuration file, and writes every figure that is drawn from it.
 """
 
 import time
@@ -12,6 +14,10 @@ from pathlib import Path
 
 import numpy as np
 
+from radotester.coverage.analysis import coverage_analysis, load_coverage_study
+from radotester.coverage.config import load_coverage_config
+from radotester.diagnose.settings import load_diagnosis_settings
+from radotester.diagnose.study import diagnosis_study
 from radotester.errors.state import MachineState
 from radotester.imaging.model import imaging_model, load_imaging_config
 from radotester.montecarlo.budget import (
@@ -37,6 +43,11 @@ from radotester.simulation import (
 from radotester.viz.animation import node_frames, write_gif
 from radotester.viz.blur_figure import draw_blur_figure
 from radotester.viz.budget_figure import draw_budget_figure, draw_histogram_figure
+from radotester.viz.coverage_figure import (
+    draw_coverage_matrix_figure,
+    draw_undetected_figure,
+)
+from radotester.viz.diagnosis_figure import draw_confusion_figure, draw_nodes_figure
 from radotester.viz.dose_figure import draw_dose_figure, film_view
 from radotester.viz.figures_config import (
     histogram_run_settings,
@@ -49,6 +60,7 @@ from radotester.viz.render import render_node, write_png
 from radotester.viz.style import save_png
 
 FigureBuilder = Callable[[Simulator, Path, np.random.Generator], Path]
+StudyBuilder = Callable[[Simulator, Path], tuple[Path, ...]]
 
 SEED = 0
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -164,6 +176,48 @@ def build_nodes_animation(
     return write_gif(node_frames(room), out_dir / "nodes.gif", duration_ms)
 
 
+def build_coverage_figures(simulator: Simulator, out_dir: Path) -> tuple[Path, ...]:
+    """Draw ``coverage_matrix.png`` and ``undetected_faults.png`` from one analysis.
+
+    The coverage analysis of ``coverage.yaml`` is run once, with the root
+    seed of that file: the first figure shows the smallest magnitude of each
+    fault that each QA test detects, the second what each fault does to the
+    dose at the largest magnitude that no test detects.
+    """
+    config = load_coverage_config(CONFIG_DIR / "coverage.yaml").run
+    analysis = coverage_analysis(load_coverage_study(simulator, CONFIG_DIR), config)
+    sizes = load_figures_config(CONFIG_DIR / "figures.yaml").coverage
+    faults = analysis.faults
+    matrix = draw_coverage_matrix_figure(analysis.matrix, faults, sizes.matrix_size_px)
+    undetected = draw_undetected_figure(
+        analysis.slip_through, faults, sizes.undetected_size_px
+    )
+    return (
+        save_png(matrix, out_dir / "coverage_matrix.png"),
+        save_png(undetected, out_dir / "undetected_faults.png"),
+    )
+
+
+def build_diagnosis_figures(simulator: Simulator, out_dir: Path) -> tuple[Path, ...]:
+    """Draw ``diagnosis_confusion.png`` and ``diagnosis_nodes.png`` from one study.
+
+    The data sets of ``diagnosis.yaml`` are drawn and the classifiers fitted
+    once, with the seed of that file: the first figure shows the confusion
+    matrix of the test set, the second the accuracy against the number of
+    nodes measured and against the size of the fault.
+    """
+    settings = load_diagnosis_settings(CONFIG_DIR)
+    study = diagnosis_study(simulator, settings)
+    config = load_figures_config(CONFIG_DIR / "figures.yaml").diagnosis
+    edges = settings.config.evaluation.fraction_bin_edges
+    confusion = draw_confusion_figure(study, config)
+    nodes = draw_nodes_figure(study, edges, config.nodes_size_px)
+    return (
+        save_png(confusion, out_dir / "diagnosis_confusion.png"),
+        save_png(nodes, out_dir / "diagnosis_nodes.png"),
+    )
+
+
 FIGURE_BUILDERS: tuple[FigureBuilder, ...] = (
     build_hero,
     build_localization_error,
@@ -174,16 +228,28 @@ FIGURE_BUILDERS: tuple[FigureBuilder, ...] = (
     build_nodes_animation,
 )
 
+STUDY_BUILDERS: tuple[StudyBuilder, ...] = (
+    build_coverage_figures,
+    build_diagnosis_figures,
+)
+
 
 def main() -> None:
     """Build every registered figure and report the files written."""
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     simulator = load_simulator(CONFIG_DIR)
+    written: list[Path] = []
     for build in FIGURE_BUILDERS:
         started_s = time.perf_counter()
-        written = build(simulator, OUT_DIR, np.random.default_rng(SEED))
-        print(f"wrote {written} in {time.perf_counter() - started_s:.1f} s")
-    print(f"{len(FIGURE_BUILDERS)} figure(s) written to {OUT_DIR}")
+        written.append(build(simulator, OUT_DIR, np.random.default_rng(SEED)))
+        print(f"wrote {written[-1]} in {time.perf_counter() - started_s:.1f} s")
+    for build_study in STUDY_BUILDERS:
+        started_s = time.perf_counter()
+        drawn = build_study(simulator, OUT_DIR)
+        written.extend(drawn)
+        names = " and ".join(str(path) for path in drawn)
+        print(f"wrote {names} in {time.perf_counter() - started_s:.1f} s")
+    print(f"{len(written)} figure(s) written to {OUT_DIR}")
 
 
 if __name__ == "__main__":

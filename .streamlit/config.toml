@@ -1,0 +1,3 @@
+# Viewers of the demo get no Deploy button and no developer menu.
+[client]
+toolbarMode = "minimal"

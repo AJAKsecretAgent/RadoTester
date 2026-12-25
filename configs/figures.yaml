@@ -182,3 +182,41 @@ e2e_histogram:
   # above.
   # Source: layout choice made for this project's figures.
   size_px: [1800, 800]
+
+# Coverage analysis: the two figures drawn from the run that coverage.yaml
+# sets. The coverage matrix has one row per fault of faults.yaml and one
+# column per QA test; the ranking has one bar per fault.
+coverage:
+  # Width and height of the coverage matrix, drawn at 200 px per inch like
+  # the figures above.
+  # Source: layout choice made for this project's figures; the seventeen rows
+  # and the numbers in their cells were checked to read at this size shown at
+  # half width.
+  matrix_size_px: [1800, 1560]
+
+  # Width and height of the ranking of the faults that pass every test.
+  # Source: layout choice made for this project's figures, checked the same
+  # way.
+  undetected_size_px: [1800, 1240]
+
+# Fault classifier: the two figures drawn from the study that diagnosis.yaml
+# sets. The confusion matrix has one row and one column per class, 'no fault'
+# and the faults of faults.yaml; the second figure shows the accuracy against
+# the number of nodes measured and against the size of the fault.
+diagnosis:
+  # Width and height of the confusion matrix, drawn at 200 px per inch like
+  # the figures above.
+  # Source: layout choice made for this project's figures; the eighteen rows
+  # and the numbers in their cells were checked to read at this size shown at
+  # half width.
+  confusion_size_px: [1800, 1640]
+
+  # Width and height of the accuracy against nodes measured and fault size.
+  # Source: layout choice made for this project's figures, checked the same
+  # way.
+  nodes_size_px: [1800, 840]
+
+  # Smallest share of a row, in per cent, that is written in a cell of the
+  # confusion matrix; smaller shares are left to the shade of the cell.
+  # Source: layout choice, so that the cells round to at least 1 %.
+  min_cell_percent: 0.5
