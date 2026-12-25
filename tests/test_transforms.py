@@ -19,6 +19,7 @@ from radotester.transforms import (
     FloatArray,
     freeze_fields,
     frozen_array,
+    frozen_transform,
     invert_transform,
     make_transform,
     rotation_from_vector,
@@ -464,6 +465,71 @@ def test_frozen_array_accepts_the_extreme_finite_floats() -> None:
     frozen = frozen_array([largest, -largest, smallest, -0.0], (4,), ARRAY_NAME)
 
     np.testing.assert_array_equal(frozen, [largest, -largest, smallest, 0.0])
+
+
+# --- frozen_transform -------------------------------------------------------------
+
+TRANSFORM_NAME = "T_room_target"
+
+
+def changed_identity(row: int, column: int, value: float) -> FloatArray:
+    """Return the identity transform with one entry replaced by ``value``."""
+    transform = np.eye(4)
+    transform[row, column] = value
+    return transform
+
+
+@given(rigid_transforms(), rigid_transforms())
+def test_frozen_transform_is_a_read_only_copy_of_a_rigid_transform(
+    T_a_b: FloatArray, T_b_c: FloatArray
+) -> None:
+    # A drawn transform and a product of two, which carries their round-off.
+    for transform in (T_a_b, T_a_b @ T_b_c):
+        frozen = frozen_transform(transform, TRANSFORM_NAME)
+
+        np.testing.assert_array_equal(frozen, transform)
+        assert frozen is not transform
+        assert not frozen.flags.writeable
+        assert transform.flags.writeable
+
+
+@pytest.mark.parametrize(
+    ("transform", "message"),
+    [
+        # Scaled by 1 %: the matrix the delivery chain once took in silence.
+        (np.diag([1.01, 1.01, 1.01, 1.0]), "not orthonormal"),
+        # One axis stretched, and one axis leaning 0.001 rad into another.
+        (changed_identity(1, 1, 1.001), "not orthonormal"),
+        (changed_identity(0, 1, 0.001), "not orthonormal"),
+        # A mirror: orthonormal, with determinant -1.
+        (np.diag([1.0, 1.0, -1.0, 1.0]), "determinant -1"),
+        (changed_identity(3, 3, 2.0), "last row"),
+        (changed_identity(3, 0, 1e-3), "last row"),
+    ],
+)
+def test_frozen_transform_rejects_a_matrix_that_is_not_rigid(
+    transform: FloatArray, message: str
+) -> None:
+    with pytest.raises(ValueError, match=message) as raised:
+        frozen_transform(transform, TRANSFORM_NAME)
+
+    assert str(raised.value).startswith(f"{TRANSFORM_NAME}: ")
+
+
+@pytest.mark.parametrize("shape", [(3, 3), (1, 4, 4), (4,), (3, 4)])
+def test_frozen_transform_rejects_another_shape(shape: tuple[int, ...]) -> None:
+    with pytest.raises(ValueError, match="expected shape") as raised:
+        frozen_transform(np.zeros(shape), TRANSFORM_NAME)
+
+    assert str(raised.value) == (
+        f"{TRANSFORM_NAME}: expected shape (4, 4), got {shape}"
+    )
+
+
+@pytest.mark.parametrize("value", [np.nan, np.inf])
+def test_frozen_transform_rejects_a_value_that_is_not_finite(value: float) -> None:
+    with pytest.raises(ValueError, match="must be finite"):
+        frozen_transform(changed_identity(0, 3, value), TRANSFORM_NAME)
 
 
 # --- freeze_fields ----------------------------------------------------------------

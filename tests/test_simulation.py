@@ -35,6 +35,7 @@ from radotester.simulation import (
 from radotester.transforms import FloatArray, make_transform, rotation_from_vector
 from radotester.viz.dose_figure import (
     FilmView,
+    colour_bar_extend,
     draw_dose_figure,
     draw_dose_panel,
     film_view,
@@ -71,6 +72,25 @@ BIASES_MM = [
     (-1.2, 0.9, 1.1),
     (1.15, -1.15, -1.15),
 ]
+
+# Registration biases smaller than a 1 mm pixel of the analysis films along
+# every axis, half pixels among them: the dose moves rigidly inside a pixel.
+SUB_PIXEL_BIASES_MM = [
+    (0.5, 0.5, 0.5),
+    (0.5, -0.3, 0.8),
+    (0.3, 0.3, 0.3),
+    (0.3, -0.4, 0.5),
+    (0.0, 0.0, 0.5),
+    (0.1, 0.05, -0.07),
+]
+
+# A rigid shift inside a pixel leaves the blur alone to this tolerance.
+# Measured for the biases above: -0.0004 to +0.0026 mm; for 21 random biases
+# shorter than 1 mm, at most 0.0021 mm, and the dose evaluated directly along
+# the same lines changes by at most 0.0022 mm. The former reading, once per
+# pixel on straight lines, changed by 0.017 to 0.063 mm for the biases above,
+# at least three times this tolerance.
+SUB_PIXEL_BLUR_TOL_MM = 0.005
 
 # Standard deviation per axis of a large registration noise.
 NOISE_MM = 1.5
@@ -285,12 +305,14 @@ def test_random_registration_error_blurs_the_dose_without_shifting_it(
     simulator: Simulator, seed: int
 ) -> None:
     # Each of the 140 beams is shifted by its own draw of 1.5 mm per axis. The
-    # centroid moves by about their mean, 1.5 / sqrt(140) = 0.13 mm per axis,
-    # while the edge of the dose widens. Between the levels of the blur
-    # metric, 80 % and 50 %, it is 2.82 mm wide in the plan: the mean of
-    # 2.765 mm on the axial and 2.880 mm on the sagittal film. Random error
-    # adds 0.42 to 0.59 mm over twenty seeds tried, at least fifteen times
-    # what a constant error of the same size adds (the next test).
+    # centroid moves by about 1.27 sigma / sqrt(N) per axis, 0.16 mm at 1.5 mm
+    # for 140 beams, and not by the mean of the draws, sigma / sqrt(N): each
+    # beam constrains only the two axes across it. Meanwhile the edge of the
+    # dose widens. Between the levels of the blur metric, 80 % and 50 %, it is
+    # 2.77 mm wide in the plan: the mean of 2.707 mm on the axial and 2.838 mm
+    # on the sagittal film. Random error adds 0.43 to 0.59 mm over twenty
+    # seeds tried, at least forty times what a constant error of the same
+    # size adds (the next test).
     planned_penumbra_mm = simulate_e2e(
         simulator,
         nominal_state(simulator),
@@ -304,7 +326,7 @@ def test_random_registration_error_blurs_the_dose_without_shifting_it(
     )
 
     assert simulator.dose.metric.penumbra_levels == (0.8, 0.5)
-    assert planned_penumbra_mm == pytest.approx(2.8225, rel=0.0, abs=1e-3)
+    assert planned_penumbra_mm == pytest.approx(2.7725, rel=0.0, abs=1e-3)
     assert result.total_mm < NOISE_MM / 2.0
     assert result.penumbra_mm > planned_penumbra_mm + 0.35
 
@@ -313,8 +335,9 @@ def test_systematic_error_of_the_same_size_shifts_the_dose_without_blurring_it(
     simulator: Simulator,
 ) -> None:
     # The counterpart of the test above: a constant 1.5 mm error moves the
-    # dose by 1.5 mm and leaves its edge within 0.05 mm of the planned width
-    # (measured: 0.028 mm wider, the reading of a shifted edge on 1 mm pixels).
+    # dose by 1.5 mm and leaves its edge within 0.02 mm of the planned width
+    # (measured: 0.0095 mm wider, because the sagittal film, fixed in the
+    # phantom, now cuts the shifted dose 1.5 mm off its centre).
     noise = seeded_noise(simulator, SEED)
     planned = simulate_e2e(
         simulator, nominal_state(simulator), noise, planned_target_pose()
@@ -326,7 +349,26 @@ def test_systematic_error_of_the_same_size_shifts_the_dose_without_blurring_it(
     result = simulate_e2e(simulator, state, noise, planned_target_pose())
 
     assert result.total_mm == pytest.approx(NOISE_MM, rel=0.0, abs=SHIFT_TOL_MM)
-    assert abs(result.penumbra_mm - planned.penumbra_mm) < 0.05
+    assert abs(result.penumbra_mm - planned.penumbra_mm) < 0.02
+
+
+@pytest.mark.parametrize("bias_mm", SUB_PIXEL_BIASES_MM)
+def test_blur_does_not_depend_on_where_the_dose_sits_inside_a_pixel(
+    simulator: Simulator, bias_mm: tuple[float, float, float]
+) -> None:
+    noise = seeded_noise(simulator, SEED)
+    planned = simulate_e2e(
+        simulator, nominal_state(simulator), noise, planned_target_pose()
+    )
+    state = imaging_state(simulator, registration_bias_mm=np.array(bias_mm))
+
+    result = simulate_e2e(simulator, state, noise, planned_target_pose())
+
+    assert max(np.abs(bias_mm)) < simulator.dose.films[0].pixel_mm
+    np.testing.assert_allclose(result.offset_mm, bias_mm, rtol=0.0, atol=SHIFT_TOL_MM)
+    assert result.penumbra_mm == pytest.approx(
+        planned.penumbra_mm, rel=0.0, abs=SUB_PIXEL_BLUR_TOL_MM
+    )
 
 
 def test_simulation_is_fixed_by_the_seed_of_its_noise(simulator: Simulator) -> None:
@@ -512,6 +554,73 @@ def test_colour_bar_runs_from_no_dose_to_the_reference_maximum(
     assert colour_bar.get_ylim() == (0.0, 1.0)
 
 
+@pytest.mark.parametrize(
+    ("reference_max", "extend"),
+    [
+        # The cone is 50 high: half the scale, exactly the scale, and a
+        # quarter above it.
+        (REFERENCE_MAX, "neither"),
+        (CONE_HEIGHT, "neither"),
+        (40.0, "max"),
+    ],
+)
+def test_colour_bar_points_upward_when_a_dose_exceeds_the_reference_maximum(
+    reference_max: float, extend: str
+) -> None:
+    films = [hand_film("axial", (0, 2)), hand_film("sagittal", (1, 2))]
+    views = [
+        film_view(films[0], cone_dose(films[0]), REFERENCE_MAX, ISODOSE_LEVEL),
+        film_view(films[1], cone_dose(films[1]), reference_max, ISODOSE_LEVEL),
+    ]
+
+    figure = draw_dose_figure(views, BALL_RADIUS_MM, FIGURE_CONFIG)
+
+    image = artist_named(figure.axes[0], "dose")
+    assert views[1].fraction.max() == pytest.approx(
+        CONE_HEIGHT / reference_max, rel=0.0, abs=1e-12
+    )
+    assert colour_bar_extend(views) == extend
+    assert image.colorbar.extend == extend
+    # The scale itself does not move: the excess takes the colour of 1.
+    assert image.get_clim() == (0.0, 1.0)
+
+
+def test_colour_bar_takes_round_off_above_the_reference_maximum_as_on_the_scale(
+    simulator: Simulator,
+) -> None:
+    # The planned display films peak at 1.000000000000001 of the planned
+    # maximum, which is found on the 1 mm lattice of the ball: round-off, not
+    # a dose above the plan.
+    film = hand_film("axial", (0, 2))
+    above = float(np.nextafter(1.0, 2.0))
+    rounded = film_view(film, cone_dose(film) * above, CONE_HEIGHT, ISODOSE_LEVEL)
+    dose = simulator.dose
+    planned = [
+        film_view(film, on_film, simulator.planned_max, dose.metric.isodose_level)
+        for film, on_film in zip(dose.films, simulator.planned_films, strict=True)
+    ]
+
+    assert rounded.fraction.max() > 1.0
+    assert colour_bar_extend([rounded]) == "neither"
+    assert colour_bar_extend(planned) == "neither"
+
+
+@pytest.mark.parametrize(
+    ("excess", "extend"),
+    # The colour scale has 256 steps, so 1/256 is the smallest excess a panel
+    # could show: a quarter of a step stays on the scale, two steps do not.
+    [(0.25 / 256, "neither"), (2.0 / 256, "max")],
+)
+def test_colour_bar_points_upward_only_for_an_excess_the_scale_could_show(
+    excess: float, extend: str
+) -> None:
+    film = hand_film("axial", (0, 2))
+    view = film_view(film, cone_dose(film) * (1.0 + excess), CONE_HEIGHT, ISODOSE_LEVEL)
+
+    assert view.fraction.max() == pytest.approx(1.0 + excess, rel=0.0, abs=1e-12)
+    assert colour_bar_extend([view]) == extend
+
+
 def test_colour_bar_is_as_tall_as_the_panels_and_stands_beside_them(
     hand_figure: Figure,
 ) -> None:
@@ -537,7 +646,7 @@ def test_key_names_the_three_marks_with_their_level_and_radius(
     assert [text.get_text() for text in legend.get_texts()] == [
         "70% of the film's maximum dose",
         "target ball, radius 15 mm",
-        "centroid of the dose above 70%",
+        "centroid of the dose in excess of 70%",
     ]
 
 

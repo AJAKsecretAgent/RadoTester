@@ -58,6 +58,16 @@ PLAIN_BEAM = BeamModel(
 # A field so wide that the profile is one everywhere in the phantom.
 WIDE_FIELD_MM = 1.0e6
 
+# Step of the dose profiles of the blur, in pixels: the value of dose.yaml.
+PROFILE_STEP_PX = 0.1
+
+# The soft-edged disc of ``disc_film`` is 0.5 erfc((d - 10) / 2.5) at the
+# distance d from its centre: 0.5 at d = 10 mm and 0.8 where erfc is 1.6,
+# which is 0.59512 of the 2.5 mm nearer (the complementary error function
+# of -0.59512 is 1.6). Its 80-50 % width is 2.5 * 0.59512 = 1.4878 mm
+# wherever the disc lies on the film.
+DISC_WIDTH_MM = 1.4878
+
 SHIFTS_MM = [
     (0.3, -0.4, 0.5),
     (0.1, 0.05, -0.07),
@@ -383,6 +393,51 @@ def test_film_plane_rejects_a_fractional_pixel_count() -> None:
         FilmPlane("odd", axis[0], axis[1], half_width_mm=40.0, pixel_mm=0.3)
 
 
+def test_film_plane_counts_whole_pixels_to_the_round_off_of_the_division() -> None:
+    # 42 / 0.7 is 60.00000000000001 in floating point, and 60 pixels all the
+    # same: 121 pixel centres from -42 to 42 mm.
+    axis = np.eye(3)
+    assert not (42.0 / 0.7).is_integer()
+
+    film = FilmPlane("fine", axis[0], axis[1], half_width_mm=42.0, pixel_mm=0.7)
+
+    centres = film.pixel_centres_mm
+    assert centres.size == 121
+    np.testing.assert_allclose(centres[[0, 60, -1]], [-42.0, 0.0, 42.0], atol=1e-12)
+    with pytest.raises(ValueError, match="whole number of pixels"):
+        FilmPlane("odd", axis[0], axis[1], half_width_mm=42.0, pixel_mm=0.8)
+
+
+@pytest.mark.parametrize(
+    ("u_axis", "v_axis"),
+    [
+        ((2.0, 0.0, 0.0), (0.0, 0.0, 1.0)),
+        ((1.0, 0.0, 0.0), (0.0, 0.0, 0.99)),
+        ((1.0, 0.0, 0.0), (1.0, 0.0, 1.0)),
+        ((1.0, 0.0, 0.0), (0.6, 0.0, 0.8)),
+        ((1.0, 0.0, 0.0), (1.0, 0.0, 0.0)),
+    ],
+)
+def test_film_plane_rejects_axes_that_are_not_unit_vectors_at_right_angles(
+    u_axis: tuple[float, float, float], v_axis: tuple[float, float, float]
+) -> None:
+    with pytest.raises(ValueError, match="unit vectors at right angles"):
+        FilmPlane("bad", u_axis, v_axis, half_width_mm=40.0, pixel_mm=1.0)
+
+
+def test_film_plane_accepts_any_pair_of_unit_axes_at_right_angles() -> None:
+    # A film turned by 30 degrees about the y axis: (cos, 0, sin) and
+    # (-sin, 0, cos), to the round-off of the two functions.
+    angle = math.radians(30.0)
+    u_axis = (math.cos(angle), 0.0, math.sin(angle))
+    v_axis = (-math.sin(angle), 0.0, math.cos(angle))
+
+    film = FilmPlane("turned", u_axis, v_axis, half_width_mm=40.0, pixel_mm=1.0)
+
+    np.testing.assert_array_equal(film.u_axis, u_axis)
+    np.testing.assert_array_equal(film.v_axis, v_axis)
+
+
 # --- Centroid ---------------------------------------------------------------------
 
 
@@ -434,9 +489,10 @@ def test_penumbra_of_a_cone_is_read_between_the_two_levels(model: DoseModel) -> 
     distance = np.hypot(centres[np.newaxis, :], centres[:, np.newaxis])
     cone = np.maximum(0.0, 1.0 - distance / 10.0)
 
-    width = penumbra_width_mm(film, cone, np.zeros(2), (0.8, 0.2))
+    width = penumbra_width_mm(film, cone, np.zeros(2), (0.8, 0.2), PROFILE_STEP_PX)
 
-    # Along the axes the cone is linear: 0.8 at 2 mm and 0.2 at 8 mm.
+    # Along the axes the cone is linear: 0.8 at 2 mm and 0.2 at 8 mm, both on
+    # pixel centres, where the spline through the pixels has their values.
     assert width == pytest.approx(6.0, abs=1e-9)
 
 
@@ -453,27 +509,70 @@ def test_penumbra_of_one_beam_along_the_film_normal(
     T_target_source = pose_toward((0.0, distance_mm, 0.0))
     dose = film_dose(model.beam, T_target_source, np.array([1.0]), film)
 
-    width = penumbra_width_mm(film, dose, np.zeros(2), levels)
+    width = penumbra_width_mm(film, dose, np.zeros(2), levels, PROFILE_STEP_PX)
 
     # 2.9 mm at 800 mm by configuration, scaled by the divergence at the
-    # film. Measured deviation: +4.1 % and +5.2 % on 1 mm pixels, where the
-    # straight line between two pixels cuts the corner of so narrow an edge,
-    # and -0.03 % and +0.33 % on 0.25 mm pixels.
+    # film. Measured deviation: -0.07 % and +0.16 % on 1 mm pixels, -0.19 %
+    # and -0.10 % on 0.25 mm pixels. (Read once per pixel on straight lines
+    # the 1 mm films gave +4.1 % and +5.2 %.)
     sigma = model.beam.penumbra_sigma_mm * distance_mm / 800.0
-    tolerance = {1.0: 0.06, 0.25: 0.01}[film.pixel_mm]
+    tolerance = 0.005
     assert levels == (0.8, 0.2)
     assert EDGE_WIDTH_SIGMAS * model.beam.penumbra_sigma_mm == pytest.approx(2.9)
     assert width == pytest.approx(EDGE_WIDTH_SIGMAS * sigma, rel=tolerance)
     assert width != pytest.approx(2.9 * 700.0 / 800.0, rel=tolerance)
 
 
+@pytest.mark.parametrize(
+    "centre_mm",
+    [(0.0, 0.0), (0.5, 0.5), (0.5, 0.0), (0.37, -0.61), (0.25, 0.75), (-3.2, 5.45)],
+)
+def test_penumbra_does_not_depend_on_where_the_dose_sits_inside_a_pixel(
+    model: DoseModel, centre_mm: tuple[float, float]
+) -> None:
+    # An edge narrower than two of the 1 mm pixels, read from its true centre
+    # at several positions inside a pixel. Measured over these and thirty
+    # random positions: 0.0002 to 0.0014 mm above the analytic width. Read
+    # once per pixel on straight lines, as it was before, the same film gave
+    # 0.059 mm too much on a pixel centre and up to 0.115 mm between pixels.
+    film = model.films[0]
+    dose = disc_film(film, centre_mm)
+
+    width = penumbra_width_mm(
+        film, dose, np.array(centre_mm), model.metric.penumbra_levels, PROFILE_STEP_PX
+    )
+
+    assert film.pixel_mm == 1.0
+    assert model.metric.penumbra_levels == (0.8, 0.5)
+    assert width == pytest.approx(DISC_WIDTH_MM, rel=0.0, abs=0.003)
+
+
+@pytest.mark.parametrize("step_px", [0.5, 0.2, 0.1, 0.05])
+def test_penumbra_is_read_in_mm_whatever_the_step_of_its_profiles(
+    model: DoseModel, step_px: float
+) -> None:
+    # The step is counted in pixels and the width returned in mm: halving the
+    # step must not halve the width. Between two samples a level is located
+    # on a straight line; measured error for these steps: 0.0003 to 0.0026 mm.
+    film = model.films[0]
+    centre_mm = np.array([0.37, -0.61])
+    dose = disc_film(film, centre_mm)
+
+    width = penumbra_width_mm(film, dose, centre_mm, (0.8, 0.5), step_px)
+
+    assert width == pytest.approx(DISC_WIDTH_MM, rel=0.0, abs=0.005)
+
+
 def test_penumbra_refuses_a_level_that_is_not_crossed(model: DoseModel) -> None:
     film = model.films[0]
+    flat = np.ones((81, 81))
 
     with pytest.raises(ValueError, match="lower level is not crossed"):
-        penumbra_width_mm(film, np.ones((81, 81)), np.zeros(2), (0.8, 0.2))
+        penumbra_width_mm(film, flat, np.zeros(2), (0.8, 0.2), PROFILE_STEP_PX)
     with pytest.raises(ValueError, match="off the film"):
-        penumbra_width_mm(film, np.ones((81, 81)), np.array([41.0, 0.0]), (0.8, 0.2))
+        penumbra_width_mm(
+            film, flat, np.array([41.0, 0.0]), (0.8, 0.2), PROFILE_STEP_PX
+        )
 
 
 # --- End-to-end metric ------------------------------------------------------------
@@ -490,6 +589,7 @@ def test_identical_films_give_exactly_zero_offset(
             dose,
             isodose_centroid_mm(film, dose, 0.7),
             model.metric.penumbra_levels,
+            model.metric.profile_step_px,
         )
         for film, dose in zip(model.films, planned, strict=True)
     ]
@@ -599,9 +699,16 @@ def test_films_that_miss_an_axis_are_refused(model: DoseModel) -> None:
 
 def test_metric_levels_are_checked() -> None:
     with pytest.raises(ValueError, match="isodose_level"):
-        E2EMetric(1.0, (0.8, 0.2))
+        E2EMetric(1.0, (0.8, 0.2), PROFILE_STEP_PX)
     with pytest.raises(ValueError, match="penumbra_levels"):
-        E2EMetric(0.7, (0.2, 0.8))
+        E2EMetric(0.7, (0.2, 0.8), PROFILE_STEP_PX)
+
+
+@pytest.mark.parametrize("step_px", [0.0, -0.1, 1.5, float("nan")])
+def test_metric_profile_step_must_be_a_fraction_of_a_pixel(step_px: float) -> None:
+    assert E2EMetric(0.7, (0.8, 0.5), 1.0).profile_step_px == 1.0
+    with pytest.raises(ValueError, match="profile_step_px"):
+        E2EMetric(0.7, (0.8, 0.5), step_px)
 
 
 # --- Volume -----------------------------------------------------------------------
@@ -684,7 +791,11 @@ def test_dose_configuration_round_trips(
     assert DoseConfig.model_validate(dose_config.model_dump()) == dose_config
     assert document["beam"]["field_diameter_mm"] == 30.0
     assert document["beam"]["attenuation_per_mm"] == 0.0047
-    assert document["metric"] == {"isodose_level": 0.7, "penumbra_levels": [0.8, 0.5]}
+    assert document["metric"] == {
+        "isodose_level": 0.7,
+        "penumbra_levels": [0.8, 0.5],
+        "profile_step_px": PROFILE_STEP_PX,
+    }
     assert document["beam"]["penumbra"] == {"width_mm": 2.9, "levels": [0.8, 0.2]}
     assert document["films"]["planes"] == [
         {"name": "axial", "axes": ["x", "z"]},
@@ -699,6 +810,7 @@ def test_dose_configuration_round_trips(
     )
     assert model.metric.isodose_level == 0.7
     assert model.metric.penumbra_levels == (0.8, 0.5)
+    assert model.metric.profile_step_px == PROFILE_STEP_PX
     assert (model.ball.radius_mm, model.ball.voxel_mm) == (15.0, 1.0)
     assert [film.pixel_mm for film in model.films] == [1.0, 1.0]
     assert [film.pixel_mm for film in model.display_films] == [0.25, 0.25]
@@ -716,6 +828,8 @@ def test_dose_configuration_round_trips(
         (("metric", "isodose_level"), 0.0, "greater than 0"),
         (("metric", "penumbra_levels"), [0.8, 0.8], "upper"),
         (("metric", "penumbra_levels"), [1.2, 0.2], "less than 1"),
+        (("metric", "profile_step_px"), 0.0, "greater than 0"),
+        (("metric", "profile_step_px"), 1.5, "less than or equal to 1"),
         (("target", "radius_mm"), 0.0, "greater than 0"),
         (("target", "voxel_mm"), -1.0, "greater than 0"),
         (("films", "half_width_mm"), 40.3, "whole number of pixels"),
@@ -742,6 +856,23 @@ def test_dose_configuration_rejects_bad_values(
 
     with pytest.raises(ValidationError, match=message):
         load_dose_config(written)
+
+
+def test_dose_configuration_counts_whole_pixels_to_round_off(
+    dose_config: DoseConfig,
+) -> None:
+    # 42 mm is 60 pixels of 0.7 mm, though 42 / 0.7 is not a whole float.
+    films = dose_config.films.model_dump() | {
+        "half_width_mm": 42.0,
+        "analysis_pixel_mm": 0.7,
+        "display_pixel_mm": 0.35,
+    }
+    config = DoseConfig.model_validate(dose_config.model_dump() | {"films": films})
+
+    model = dose_model(config, 800.0, 100.0)
+
+    assert [film.pixel_centres_mm.size for film in model.films] == [121, 121]
+    assert [film.pixel_centres_mm.size for film in model.display_films] == [241, 241]
 
 
 def test_films_and_ball_must_fit_in_the_phantom(dose_config: DoseConfig) -> None:

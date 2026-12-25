@@ -3,12 +3,14 @@
 Drawing only: the numbers come from ``radotester.montecarlo.sensitivity`` and
 ``radotester.montecarlo.e2e``. Lengths in mm.
 
-The error budget figure has two panels of horizontal bars, one for the total
-end-to-end offset and one for the blur of the films. Each error source has
-two bars in its colour of the project registry: its first-order Sobol index,
-solid, and its total-order index, pale and hatched, each with its confidence
-interval. One line below the panels compares the root sum of squares of the
-sources taken one at a time with the root mean square of all together.
+The error budget figure has three panels of horizontal bars, one row per
+error source, each source in its colour of the project registry. The first
+panel shows the root-mean-square end-to-end offset in mm that each source
+causes when it acts alone, with two vertical lines: the root sum of squares of
+those bars and the root-mean-square offset with all sources together. The
+other two show Sobol indices, of the total end-to-end offset and of the blur
+of the films: the first-order index of each source, solid, and its total-order
+index, pale and hatched, each with its confidence interval.
 
 The histogram shows the total end-to-end offset of the simulated deliveries
 with three vertical lines: their mean, their 95th percentile and the
@@ -25,11 +27,7 @@ from matplotlib.patches import Patch
 
 from radotester.errors.sources import ErrorSource
 from radotester.montecarlo.e2e import UPPER_PERCENTILE, E2ESummary, RssComparison
-from radotester.montecarlo.sensitivity import (
-    BudgetStudy,
-    SobolIndices,
-    SourceSensitivity,
-)
+from radotester.montecarlo.sensitivity import BudgetStudy, SobolIndices
 from radotester.transforms import FloatArray
 from radotester.viz.figures_config import E2EHistogramFigureConfig
 from radotester.viz.style import (
@@ -41,6 +39,13 @@ from radotester.viz.style import (
     project_style,
     settle_layout,
 )
+
+# The bar of a source acting alone, and the names under which the two vertical
+# lines of that panel are drawn, with the line style of each.
+ALONE = "alone"
+ALL_SOURCES_NAME = "all_sources"
+RSS_NAME = "root_sum_of_squares"
+REFERENCE_LINESTYLES = MappingProxyType({ALL_SOURCES_NAME: "-", RSS_NAME: "--"})
 
 # The two indices of a source: the words for each in the key, and how its bar
 # is told from the other without a second colour.
@@ -55,12 +60,23 @@ ORDER_LABELS = MappingProxyType(
 TOTAL_ORDER_OPACITY = 0.4
 TOTAL_ORDER_HATCH = "////"
 
-# Height of one bar, where the bars of two neighbouring sources are one unit
-# apart, and the width in points of the line that edges a bar and of the
-# confidence interval drawn over it.
+# Height of one bar of an index, where the bars of two neighbouring sources are
+# one unit apart, and the width in points of the line that edges a bar and of
+# the confidence interval drawn over it. The bar of a source acting alone is
+# as high as its two bars of an index together.
 BAR_HEIGHT = 0.36
+ALONE_BAR_HEIGHT = 2.0 * BAR_HEIGHT
 THIN_LINE_WIDTH = 0.8
 ERROR_BAR_CAP_SIZE = 2.0
+
+# The value written at the end of the bar of a source acting alone: its
+# distance from the bar and the margin of its background, both in points, and
+# the room kept for it right of the farther vertical line, as a fraction of
+# the reach of that line. The background is of the colour of the surface, so
+# that a value written over a vertical line stays readable.
+VALUE_LABEL_GAP = 3.0
+VALUE_LABEL_PAD = 1.0
+VALUE_LABEL_ROOM = 0.25
 
 # Colour of the histogram bars: a grey that is the colour of no error source.
 HISTOGRAM_COLOUR = "#9a9a9a"
@@ -80,6 +96,75 @@ PERCENT = 100.0
 def bar_name(source: ErrorSource, order: str) -> str:
     """Return the name under which one bar of one error source is drawn."""
     return f"{source.value}:{order}"
+
+
+def _name_rows(axes: Axes, sources: tuple[ErrorSource, ...]) -> None:
+    """Name the row of every source on ``axes`` and mark where the bars start."""
+    rows = np.arange(len(sources), dtype=np.float64)
+    axes.set_yticks(rows, [ERROR_SOURCES[source].label for source in sources])
+    axes.grid(visible=False, axis="y")
+    axes.axvline(0.0, color=SECONDARY_INK, linewidth=THIN_LINE_WIDTH)
+
+
+def _reference_labels(comparison: RssComparison) -> dict[str, str]:
+    """Return the words of the key for each vertical line, its value in mm."""
+    return {
+        ALL_SOURCES_NAME: f"all sources together: {comparison.full_rms_mm:.3f} mm",
+        RSS_NAME: (
+            f"root sum of squares of the sources alone: {comparison.rss_mm:.3f} mm"
+        ),
+    }
+
+
+def _draw_alone_bars(
+    axes: Axes, sources: tuple[ErrorSource, ...], comparison: RssComparison
+) -> list[Line2D]:
+    """Draw the offset each source causes alone on ``axes``; return the two lines.
+
+    One bar per source, one row per source in the order of ``sources``, each
+    as long as the root-mean-square end-to-end offset in mm with that source
+    alone active and with that value written at its end. The two vertical
+    lines are the root-mean-square offset with all sources together and the
+    root sum of squares of the bars, each labelled with its value in mm.
+    """
+    alone_mm = dict(zip(comparison.sources, comparison.source_rms_mm, strict=True))
+    bars = axes.barh(
+        np.arange(len(sources), dtype=np.float64),
+        [alone_mm[source] for source in sources],
+        height=ALONE_BAR_HEIGHT,
+        color=[ERROR_SOURCES[source].colour for source in sources],
+        edgecolor=SURFACE,
+        linewidth=THIN_LINE_WIDTH,
+    )
+    for source, bar in zip(sources, bars.patches, strict=True):
+        bar.set_gid(bar_name(source, ALONE))
+    positions_mm = {
+        ALL_SOURCES_NAME: comparison.full_rms_mm,
+        RSS_NAME: comparison.rss_mm,
+    }
+    labels = _reference_labels(comparison)
+    lines = [
+        axes.axvline(
+            position_mm,
+            color=PRIMARY_INK,
+            linewidth=THIN_LINE_WIDTH,
+            linestyle=REFERENCE_LINESTYLES[name],
+            label=labels[name],
+            gid=name,
+        )
+        for name, position_mm in positions_mm.items()
+    ]
+    axes.bar_label(
+        bars,
+        fmt="{:.3f}",
+        padding=VALUE_LABEL_GAP,
+        fontsize="small",
+        color=PRIMARY_INK,
+        bbox={"facecolor": SURFACE, "edgecolor": "none", "pad": VALUE_LABEL_PAD},
+    )
+    axes.set_xlim(0.0, (1.0 + VALUE_LABEL_ROOM) * max(positions_mm.values()))
+    _name_rows(axes, sources)
+    return lines
 
 
 def _draw_index_bars(
@@ -116,9 +201,7 @@ def _draw_index_bars(
         )
         for source, bar in zip(sources, bars.patches, strict=True):
             bar.set_gid(bar_name(source, order))
-    axes.set_yticks(rows, [ERROR_SOURCES[source].label for source in sources])
-    axes.grid(visible=False, axis="y")
-    axes.axvline(0.0, color=SECONDARY_INK, linewidth=THIN_LINE_WIDTH)
+    _name_rows(axes, sources)
 
 
 def _order_handles() -> list[Patch]:
@@ -135,54 +218,46 @@ def _order_handles() -> list[Patch]:
     ]
 
 
-def comparison_statement(comparison: RssComparison) -> str:
-    """Return the root-sum-square comparison in two lines, its values in mm."""
-    return (
-        f"Root-mean-square end-to-end offset of {comparison.sample_count} "
-        f"simulated deliveries: {comparison.full_rms_mm:.3f} mm with all sources "
-        f"together,\n{comparison.rss_mm:.3f} mm as the root sum of squares of the "
-        "sources taken one at a time"
+def _label_budget_panels(panels: tuple[Axes, Axes, Axes], study: BudgetStudy) -> None:
+    """Give the three panels their titles and their axis labels."""
+    alone_axes, offset_axes, penumbra_axes = panels
+    alone_axes.set_title("Each source alone")
+    alone_axes.set_xlabel(
+        "root-mean-square end-to-end offset\n"
+        f"of {study.comparison.sample_count} simulated deliveries (mm)"
     )
-
-
-def _label_budget_panels(
-    panels: tuple[Axes, Axes], sensitivity: SourceSensitivity
-) -> None:
-    """Give the two panels their titles and their axis label."""
-    offset_axes, penumbra_axes = panels
-    offset_axes.set_title("End-to-end offset (mm)")
-    penumbra_axes.set_title("Blur of the films (mm)")
-    level = sensitivity.confidence_level * PERCENT
-    for axes in panels:
-        axes.set_xlabel(f"Sobol index: share of the variance ({level:.0f} % interval)")
+    offset_axes.set_title("Offset sensitivity")
+    penumbra_axes.set_title("Blur sensitivity")
+    level = study.sensitivity.confidence_level * PERCENT
+    for axes in (offset_axes, penumbra_axes):
+        axes.set_xlabel(f"Sobol index: share of the variance\n({level:.0f} % interval)")
 
 
 def draw_budget_figure(study: BudgetStudy, size_px: tuple[int, int]) -> Figure:
-    """Return the figure of the Sobol indices of each error source.
+    """Return the figure of the error budget: each source alone and its Sobol indices.
 
-    Two panels share the axis of the error sources: the indices of the total
-    end-to-end offset in mm, left, and of the blur of the films in mm, right.
-    Each source is drawn in its colour of the project registry, its
-    first-order index solid and its total-order index pale and hatched, with
-    the confidence intervals of ``study`` as error bars. The line below the
-    panels states the root-sum-square comparison in mm. ``size_px`` is the
-    width and height of the image.
+    Three panels share the axis of the error sources, each source in its
+    colour of the project registry. Left, the root-mean-square end-to-end
+    offset in mm with each source alone active, its value at the end of its
+    bar, and two vertical lines named in the key below the panels: that
+    offset with all sources together and the root sum of squares of the bars.
+    Then the Sobol indices of the total end-to-end offset in mm and of the
+    blur of the films in mm, the first-order index solid and the total-order
+    index pale and hatched, with the confidence intervals of ``study`` as
+    error bars. ``size_px`` is the width and height of the image.
     """
     sensitivity = study.sensitivity
     with project_style():
         figure = new_figure(size_px)
-        offset_axes, penumbra_axes = figure.subplots(1, 2, sharey=True)
+        alone_axes, offset_axes, penumbra_axes = figure.subplots(1, 3, sharey=True)
+        references = _draw_alone_bars(alone_axes, sensitivity.sources, study.comparison)
         _draw_index_bars(offset_axes, sensitivity.sources, sensitivity.offset)
         _draw_index_bars(penumbra_axes, sensitivity.sources, sensitivity.penumbra)
-        offset_axes.invert_yaxis()
-        _label_budget_panels((offset_axes, penumbra_axes), sensitivity)
+        alone_axes.invert_yaxis()
+        _label_budget_panels((alone_axes, offset_axes, penumbra_axes), study)
         handles = _order_handles()
         figure.legend(handles=handles, loc="outside upper right", ncols=len(handles))
-        figure.supxlabel(
-            comparison_statement(study.comparison),
-            fontsize="medium",
-            color=PRIMARY_INK,
-        )
+        figure.legend(handles=references, loc="outside lower left")
         settle_layout(figure)
     return figure
 

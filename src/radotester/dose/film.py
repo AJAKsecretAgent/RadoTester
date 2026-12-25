@@ -17,6 +17,12 @@ from radotester.transforms import FloatArray
 # toward +u, -u, +v and -v.
 HALF_LINE_STEPS = ((0, 1), (0, -1), (1, 0), (-1, 0))
 
+# Order of the spline through the pixel values from which the dose between
+# pixel centres is read for the blur: cubic. Straight lines between pixels
+# flatten an edge that is two to three pixels wide, by an amount that depends
+# on where the half-lines start inside a pixel.
+PROFILE_SPLINE_ORDER = 3
+
 
 def film_points(film: FilmPlane) -> FloatArray:
     """Return the pixel centres of a film in the target frame, mm.
@@ -69,7 +75,9 @@ def isodose_centroid_mm(film: FilmPlane, dose: FloatArray, level: float) -> Floa
     The excess is the weight, and not a plain count of the pixels of the
     region, because it falls to zero continuously at the isodose line: a shift
     of the dose by a fraction of a pixel then moves the centroid by that
-    fraction, where a count of pixels would move in steps.
+    fraction, where a count of pixels would move in steps. The threshold is a
+    fraction of the maximum of the whole film, so that maximum must lie in
+    the region being measured.
 
     Parameters
     ----------
@@ -107,32 +115,38 @@ def isodose_centroid_mm(film: FilmPlane, dose: FloatArray, level: float) -> Floa
 
 
 def _half_line_profile(
-    film: FilmPlane, dose: FloatArray, centre_mm: FloatArray, step: tuple[int, int]
+    film: FilmPlane,
+    dose: FloatArray,
+    centre_mm: FloatArray,
+    direction: tuple[int, int],
+    step_px: float,
 ) -> FloatArray:
-    """Return the dose sampled once per pixel along a half-line from ``centre_mm``.
+    """Return the dose sampled along a half-line that leaves ``centre_mm``.
 
-    ``step`` is the row and column step of the half-line; the samples run
-    from the centre to the last one still on the film.
+    ``direction`` is the row and column step of the half-line. The samples
+    lie ``step_px`` pixels apart, from the centre to the last one still on
+    the film, and are read from a cubic spline through the pixel values.
     """
-    step_px = np.array(step)
+    step = np.array(direction)
     start_px = (np.asarray(centre_mm)[::-1] + film.half_width_mm) / film.pixel_mm
-    along_px = start_px @ np.abs(step_px)
-    room_px = dose.shape[0] - 1 - along_px if step_px.sum() > 0 else along_px
-    reach_px = np.arange(int(room_px) + 1)
+    along_px = start_px @ np.abs(step)
+    room_px = dose.shape[0] - 1 - along_px if step.sum() > 0 else along_px
+    reach_px = step_px * np.arange(int(room_px / step_px) + 1)
     profile: FloatArray = map_coordinates(
         dose,
-        start_px[:, np.newaxis] + step_px[:, np.newaxis] * reach_px,
-        order=1,
+        start_px[:, np.newaxis] + step[:, np.newaxis] * reach_px,
+        order=PROFILE_SPLINE_ORDER,
         mode="nearest",
     )
     return profile
 
 
-def _level_span_px(profile: FloatArray, upper: float, lower: float) -> float:
-    """Return the distance in samples between two dose levels of a profile.
+def _level_span(profile: FloatArray, upper: float, lower: float) -> float:
+    """Return the distance, in samples, between two dose levels of a profile.
 
     The distance runs from the outermost crossing of ``upper`` to the first
-    crossing of ``lower`` beyond it, each located by linear interpolation.
+    crossing of ``lower`` beyond it, each located by linear interpolation
+    between two neighbouring samples.
 
     Raises
     ------
@@ -158,13 +172,18 @@ def penumbra_width_mm(
     dose: FloatArray,
     centre_mm: FloatArray,
     levels: tuple[float, float],
+    step_px: float,
 ) -> float:
     """Return the blur of a film: the mean distance between two dose levels, mm.
 
     The distance is measured along the four half-lines that leave
     ``centre_mm`` toward +u, -u, +v and -v, from the outermost crossing of the
     upper level to the first crossing of the lower level beyond it, and
-    averaged over the four.
+    averaged over the four. Along each half-line the dose is sampled every
+    ``step_px`` pixels from a cubic spline through the pixel values, so the
+    result does not depend on where ``centre_mm`` falls inside a pixel. The
+    levels are fractions of the maximum of the whole film, so that maximum
+    must lie in the region being measured.
 
     Parameters
     ----------
@@ -176,6 +195,8 @@ def penumbra_width_mm(
         Film coordinates (u, v) of the point the half-lines leave, shape (2,).
     levels
         Upper and lower level, as fractions of the maximum of ``dose``.
+    step_px
+        Distance between two samples of a half-line, in pixels of the film.
 
     Raises
     ------
@@ -189,12 +210,14 @@ def penumbra_width_mm(
         raise ValueError(f"film {film.name}: the centre {centre_mm} is off the film")
     upper, lower = (level * np.max(dose) for level in levels)
     try:
-        spans_px = [
-            _level_span_px(
-                _half_line_profile(film, dose, centre_mm, step), upper, lower
+        spans = [
+            _level_span(
+                _half_line_profile(film, dose, centre_mm, direction, step_px),
+                upper,
+                lower,
             )
-            for step in HALF_LINE_STEPS
+            for direction in HALF_LINE_STEPS
         ]
     except ValueError as error:
         raise ValueError(f"film {film.name}: {error}") from error
-    return float(film.pixel_mm * np.mean(spans_px))
+    return float(film.pixel_mm * step_px * np.mean(spans))

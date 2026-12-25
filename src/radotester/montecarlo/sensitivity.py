@@ -24,11 +24,11 @@ from radotester.montecarlo.budget import (
 )
 from radotester.montecarlo.e2e import (
     RssComparison,
-    RunSettings,
     draw_error_samples,
     nominal_run,
     rss_comparison,
 )
+from radotester.montecarlo.parallel import RunSettings
 from radotester.simulation import Simulator
 from radotester.transforms import FloatArray, freeze_fields
 

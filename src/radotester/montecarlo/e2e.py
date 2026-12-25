@@ -6,9 +6,7 @@ the ``target`` frame.
 """
 
 from collections.abc import Sequence
-from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
-from functools import partial
 
 import numpy as np
 
@@ -22,46 +20,12 @@ from radotester.montecarlo.budget import (
     draw_error_sample,
     machine_state,
 )
+from radotester.montecarlo.parallel import RunSettings, map_chunks
 from radotester.simulation import Simulator, planned_target_pose, simulate_e2e
 from radotester.transforms import FloatArray, freeze_fields
 
-# With this many workers the deliveries run in the calling process.
-IN_PROCESS_WORKER_COUNT = 1
-
 # The percentage of deliveries that the upper percentile of a summary bounds.
 UPPER_PERCENTILE = 95.0
-
-
-@dataclass(frozen=True)
-class RunSettings:
-    """How a batch of deliveries is spread over processes.
-
-    Neither value changes a result.
-
-    Attributes
-    ----------
-    worker_count
-        Number of worker processes; with one, the batch runs in the calling
-        process.
-    chunk_size
-        Number of deliveries handed to a worker at a time.
-
-    Raises
-    ------
-    ValueError
-        If either value is less than one.
-    """
-
-    worker_count: int
-    chunk_size: int
-
-    def __post_init__(self) -> None:
-        """Check that both counts are positive."""
-        if min(self.worker_count, self.chunk_size) < 1:
-            raise ValueError(
-                "worker_count and chunk_size must be at least one, got "
-                f"{self.worker_count} and {self.chunk_size}"
-            )
 
 
 @dataclass(frozen=True, eq=False)
@@ -140,15 +104,7 @@ def run_deliveries(
     """
     if not deliveries:
         raise ValueError("there is no delivery to run")
-    step = settings.chunk_size
-    chunks = [deliveries[i : i + step] for i in range(0, len(deliveries), step)]
-    measure = partial(_measure_chunk, simulator)
-    if settings.worker_count == IN_PROCESS_WORKER_COUNT:
-        measured = [measure(chunk) for chunk in chunks]
-    else:
-        with ProcessPoolExecutor(max_workers=settings.worker_count) as pool:
-            measured = list(pool.map(measure, chunks))
-    table = np.concatenate(measured)
+    table = np.concatenate(map_chunks(_measure_chunk, simulator, deliveries, settings))
     offset_mm = table[:, :SPACE_DIMENSIONS]
     total_mm = np.linalg.norm(offset_mm, axis=1)
     return E2ERun(offset_mm, total_mm, table[:, SPACE_DIMENSIONS])

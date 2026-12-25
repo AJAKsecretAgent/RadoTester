@@ -2,12 +2,12 @@
 
 Each panel shows one film in its own (u, v) coordinates in mm, which lie
 along two axes of the ``target`` frame. The dose is drawn as a fraction of a
-reference maximum common to all panels. Over it lie the isodose line that
-bounds the region whose centroid the end-to-end test reads, a marker at that
-centroid and the outline of the ball target.
+reference maximum common to all panels. Over it lie the isodose line above
+which the dose enters the centroid that the end-to-end test reads, a marker
+at that centroid and the outline of the ball target.
 """
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -49,6 +49,9 @@ CENTROID_NAME = "centroid"
 
 COLOUR_BAR_LABEL = "dose (fraction of the planned maximum)"
 
+# The colour scale runs from no dose to the reference maximum.
+SCALE_LIMITS = (0.0, 1.0)
+
 
 @dataclass(frozen=True, eq=False)
 class FilmView:
@@ -64,8 +67,8 @@ class FilmView:
     isodose_level
         Level of the isodose line, as a fraction of this film's own maximum.
     centroid_mm
-        Film coordinates (u, v) in mm of the centroid of the dose above the
-        isodose line, shape (2,).
+        Film coordinates (u, v) in mm of the centroid of the dose in excess
+        of the isodose level, shape (2,).
     """
 
     film: FilmPlane
@@ -108,6 +111,22 @@ def _dose_colours() -> LinearSegmentedColormap:
     return LinearSegmentedColormap.from_list(DOSE_NAME, [SURFACE, FULL_DOSE_COLOUR])
 
 
+def colour_bar_extend(views: Iterable[FilmView]) -> Literal["neither", "max"]:
+    """Return how the colour bar of ``views`` ends: pointed if a dose is off the scale.
+
+    A delivered dose can exceed the reference maximum, the top of the colour
+    scale, and is then drawn in the colour of that maximum. The colour bar
+    says so with a pointed upper end, ``"max"``, when the largest fraction of
+    a view lies above one by more than one step of the colour scale, the
+    smallest excess that could be shown; otherwise it ends square,
+    ``"neither"``.
+    """
+    bottom, top = SCALE_LIMITS
+    colour_step = (top - bottom) / _dose_colours().N
+    peak = max(float(np.max(view.fraction)) for view in views)
+    return "max" if peak - top > colour_step else "neither"
+
+
 def _draw_overlays(axes: Axes, view: FilmView, ball_radius_mm: float) -> None:
     """Draw the isodose line, the ball outline (mm) and the centroid of a film."""
     centres_mm = view.film.pixel_centres_mm
@@ -148,12 +167,13 @@ def draw_dose_panel(
     """Draw one film on ``axes`` and return its dose image.
 
     The dose is drawn as a fraction between 0 and 1 of the reference maximum
-    of ``view``, so panels drawn by this function share one colour scale. The
-    axes are the film's u and v in mm, each labelled with the target axis it
-    lies along and ticked every ``tick_step_mm``. Over the dose lie the
-    isodose line of the view, its centroid and the outline of a ball of
-    ``ball_radius_mm`` about the target centre. Call it inside
-    ``project_style``.
+    of ``view``, so panels drawn by this function share one colour scale. A
+    fraction above 1 takes the colour of 1; ``colour_bar_extend`` tells the
+    colour bar to show that. The axes are the film's u and v in mm, each
+    labelled with the target axis it lies along and ticked every
+    ``tick_step_mm``. Over the dose lie the isodose line of the view, its
+    centroid and the outline of a ball of ``ball_radius_mm`` about the target
+    centre. Call it inside ``project_style``.
     """
     film = view.film
     edge_mm = film.half_width_mm + film.pixel_mm / 2.0
@@ -162,8 +182,8 @@ def draw_dose_panel(
         origin="lower",
         extent=(-edge_mm, edge_mm, -edge_mm, edge_mm),
         cmap=_dose_colours(),
-        vmin=0.0,
-        vmax=1.0,
+        vmin=SCALE_LIMITS[0],
+        vmax=SCALE_LIMITS[1],
         interpolation="nearest",
         gid=DOSE_NAME,
     )
@@ -202,7 +222,7 @@ def _overlay_handles(isodose_level: float, ball_radius_mm: float) -> list[Line2D
         markersize=CENTROID_MARKER_SIZE,
         markeredgewidth=OVERLAY_LINE_WIDTH,
         linestyle="none",
-        label=f"centroid of the dose above {level}",
+        label=f"centroid of the dose in excess of {level}",
     )
     return [
         _line_handle("-", f"{level} of the film's maximum dose"),
@@ -227,7 +247,8 @@ def draw_dose_figure(
     """Return the figure of the dose on several films, one panel per view.
 
     The panels stand side by side and share one colour scale, shown by a
-    colour bar of their height as a fraction of the planned maximum. Each
+    colour bar of their height as a fraction of the planned maximum; its
+    upper end is pointed when a view holds a dose above that maximum. Each
     panel is drawn by ``draw_dose_panel`` with the ball target of
     ``ball_radius_mm`` in mm; one key below the panels names the lines.
     ``config`` gives the size of the image in px and the tick distance in mm.
@@ -240,7 +261,12 @@ def draw_dose_figure(
             draw_dose_panel(axes, view, ball_radius_mm, config.tick_step_mm)
             for axes, view in zip(panels, views, strict=True)
         ]
-        bar = figure.colorbar(images[0], ax=list(panels), label=COLOUR_BAR_LABEL)
+        bar = figure.colorbar(
+            images[0],
+            ax=list(panels),
+            label=COLOUR_BAR_LABEL,
+            extend=colour_bar_extend(views),
+        )
         handles = _overlay_handles(views[0].isodose_level, ball_radius_mm)
         figure.legend(handles=handles, loc="outside lower center", ncols=len(handles))
         settle_layout(figure)

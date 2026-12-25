@@ -5,11 +5,12 @@ The drawing of the comparison computed by
 are. The top row shows one film three times on one colour scale: the plan,
 the delivery with a constant registration bias and the delivery with
 registration noise of the same root-mean-square length per beam. Each panel
-carries the isodose line that bounds the region whose centroid the end-to-end
-test reads, a marker at that centroid and, in words, the centroid shift and
-the blur in mm; the two error panels also carry the isodose line of the plan,
-dashed. The bottom panel shows the dose of the three deliveries along the
-first axis of the film through the target centre. Lengths in mm.
+carries the isodose line above which the dose enters the centroid that the
+end-to-end test reads, a marker at that centroid and, in words, the centroid
+shift, which is the offset from the planned dose, and the blur in mm; the two
+error panels also carry the isodose line of the plan, dashed. The bottom
+panel shows the dose of the three deliveries along the first axis of the film
+through the target centre. Lengths in mm.
 """
 
 from collections.abc import Sequence
@@ -31,6 +32,7 @@ from radotester.viz.dose_figure import (
     FULL_DOSE_COLOUR,
     OVERLAY_LINE_WIDTH,
     FilmView,
+    colour_bar_extend,
     draw_dose_panel,
     film_view,
 )
@@ -291,7 +293,7 @@ def _film_handles(isodose_level: float) -> list[Line2D]:
         markersize=CENTROID_MARKER_SIZE,
         markeredgewidth=OVERLAY_LINE_WIDTH,
         linestyle="none",
-        label=f"centroid of the dose above {level}",
+        label=f"centroid of the dose in excess of {level}",
     )
     return [
         _overlay_handle("-", f"{level} of the film's maximum dose"),
@@ -324,7 +326,8 @@ def draw_blur_figure(
 
     The top row shows the film named by ``config`` for the plan, the
     systematic and the random delivery of ``comparison``, side by side on one
-    colour scale as fractions of the planned maximum, each with its isodose
+    colour scale as fractions of the planned maximum, whose colour bar ends
+    pointed when a delivered dose exceeds that maximum, each with its isodose
     line, its centroid and its centroid shift and blur in mm; the two error
     panels also show the isodose line of the plan, dashed. The bottom panel
     shows the dose of the three deliveries along the first axis of that film
@@ -347,7 +350,12 @@ def draw_blur_figure(
         key_axes = figure.add_subplot(grid[1, :])
         profile_axes = figure.add_subplot(grid[2, :])
         _draw_film_row(panels, comparison, views, config)
-        bar = figure.colorbar(panels[0].images[0], ax=panels, label=DOSE_LABEL)
+        bar = figure.colorbar(
+            panels[0].images[0],
+            ax=panels,
+            label=DOSE_LABEL,
+            extend=colour_bar_extend(views.values()),
+        )
         _draw_film_key(key_axes, comparison.dose.metric.isodose_level)
         _draw_profiles(profile_axes, views, case_titles(comparison.magnitude_mm))
         profile_axes.set_xlim(-config.view_half_width_mm, config.view_half_width_mm)

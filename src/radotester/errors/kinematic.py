@@ -78,17 +78,26 @@ class KinematicError:
         return cls(zeros, zeros, zeros, zeros, np.zeros(3), np.zeros(2))
 
 
+def tool_source_transform(error: KinematicError) -> FloatArray:
+    """Return the tool error of ``error`` as a transform, shape (4, 4), mm.
+
+    This is ``T_tool_source``, the pose of the real source frame in the
+    nominal tool frame: the tool tilt as a rotation and the tool offset as a
+    translation that the tilt does not turn.
+    """
+    tilt_rad = np.append(error.tool_tilt_rad, 0.0)
+    return make_transform(rotation_from_vector(tilt_rad), error.tool_offset_mm)
+
+
 def perturbed_model(model: RobotModel, error: KinematicError) -> RobotModel:
     """Return the arm as it really is: ``model`` with ``error`` applied."""
-    tilt_rad = np.append(error.tool_tilt_rad, 0.0)
-    T_tool_source = make_transform(rotation_from_vector(tilt_rad), error.tool_offset_mm)
     return replace(
         model,
         a_mm=model.a_mm + error.link_length_delta_mm,
         alpha_rad=model.alpha_rad + error.link_twist_delta_rad,
         d_mm=model.d_mm + error.link_offset_delta_mm,
         theta_offset_rad=model.theta_offset_rad + error.encoder_offset_rad,
-        T_flange_tool=model.T_flange_tool @ T_tool_source,
+        T_flange_tool=model.T_flange_tool @ tool_source_transform(error),
     )
 
 

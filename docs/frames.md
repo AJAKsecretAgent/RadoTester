@@ -81,6 +81,17 @@ axis z, so the end-to-end test reads the left-right offset from the axial
 film alone, the superior-inferior offset from the sagittal film alone and the
 anterior-posterior offset as the mean of the two.
 
+The end-to-end offset is the offset from the planned dose, not from the
+target centre. On each film the centre of a dose is the centroid of the dose
+in excess of a fraction of the film's maximum (`metric.isodose_level` in
+`configs/dose.yaml`), and the offset is the centre of the delivered dose minus
+the centre of the planned dose. The planned centre lies about 0.96 mm anterior
+of the target centre in this model, because the beams come from the anterior
+side only and are attenuated on their way in. Both the weighting by the excess
+and the planned dose as the reference are choices of this project; the
+published method thresholds the film and measures from the geometric centre
+of the target.
+
 ## Imager sightlines
 
 A node is not allowed where the linac would block an imager: inside a cone of
@@ -147,20 +158,54 @@ rotation vector from rotation vector.
 
 A delivered beam is the pose of its source frame in the frame of the true
 target, `T_target_source`: the origin is the source and +z the beam axis.
-Under image guidance the target is localised before every node, the planned
+Under image guidance the target is localised before every node and the planned
 beam (the nominal tool pose of the node relative to the planned target, which
-is the room frame) is re-aimed to follow the estimate, and the pose error of
-the radiation axis is then applied in the room frame as stated above:
+is the room frame) is re-aimed to follow the estimate. The residual pose error
+of the laser axis is then applied in the room frame as stated above, and the
+tool error in the tool frame:
 
 ```
-T_target_source = inverse(T_room_target) · E_i ( T_room_target_estimate_i · T_room_tool_i )
+T_target_source = inverse(T_room_target) · E_i ( T_room_target_estimate_i · T_room_tool_i ) · T_tool_source
 ```
 
-where `E_i` displaces a pose by the residual arm pose error of node i. That
-error is taken at the planned posture; the small change of posture that
-re-aiming needs is neglected, which holds for target offsets of millimetres
-and rotations of a few degrees: what is left out is of the order of the pose
-error times the rotation of the target.
+where `E_i` displaces a pose by the pose error of the laser axis at node i,
+which is the arm error less the calibration record, and `T_tool_source` is the
+tool error defined above.
+
+### Limits of the delivery model
+
+Under image guidance (`tracked_beams`) the tool part is exact for any pose of
+the phantom: the tool error is one fixed transform in the tool frame, so a
+tool error alone makes every beam miss the target centre by the same distance,
+however the phantom is turned. Without image guidance (`fixed_beams`, which the
+laser coincidence and path verification models use) the tool error is applied
+to first order with the arm error; when an arm error and a tool error are both
+present the two functions differ by their cross term, about 0.001 mm for
+errors of the size of the nominal budget.
+
+The arm part is not exact. The arm error and its calibration record are both
+taken at the planned posture of each node, and the change of posture that
+re-aiming needs is neglected. That holds for target offsets of millimetres and
+rotations of a few degrees, with these measured sizes:
+
+- For a calibrated arm, what is left out is about one to two times the
+  uncorrected arm error (the calibration record plus the residual) times the
+  rotation of the target in rad: roughly 0.1 to 0.2 mm per node and 0.02 mm in
+  the mean over the nodes for a 3 mm raw arm error and a phantom turned by 3
+  degrees. An arm that has not changed since its calibration therefore reads
+  as free of error at any phantom pose, where a real one would keep this
+  remainder.
+- A pure shift of the phantom by 5 mm leaves about 0.02 mm.
+- The calibration correction is of first order, as stated above: it neglects
+  0.002 to 0.010 mm per node for raw arm misses of 1.4 to 4 mm.
+
+How much of a tool offset or tool tilt shifts the dose as a whole, and how
+much of it blurs the dose, is decided by the roll of the tool about each beam
+at the planned postures, which the planner leaves free and the planned dose
+does not depend on. With the rolls the inverse kinematics chose here, about
+80 % of an offset along tool x appears as a shift, so the tool lines of an
+error budget hold for this pattern of rolls and would change with the
+inverse-kinematics seeds of `robot.yaml`.
 
 The miss of a beam is the point of its axis closest to the target centre,
 given by its components along the x and y axes of that beam's own source

@@ -25,6 +25,7 @@ from radotester.errors.kinematic import KinematicError, perturbed_model
 from radotester.errors.state import MachineState
 from radotester.kinematics.forward import forward_kinematics
 from radotester.nodes.nodeset import node_tool_poses
+from radotester.nodes.planning import NodePlan
 from radotester.room import Room
 from radotester.transforms import FloatArray, make_transform, rotation_from_vector
 
@@ -52,6 +53,14 @@ ARM_ERROR = replace(
 
 TOOL_OFFSET_MM = np.array([0.5, -0.3, 0.8])
 TOOL_TILT_RAD = np.array([1.5e-3, -1.0e-3])
+
+# A second tool error, whose miss is worked out by hand in its test.
+SMALL_TOOL_OFFSET_MM = np.array([0.4, -0.3, 0.5])
+SMALL_TOOL_TILT_RAD = np.array([0.8e-3, -0.6e-3])
+
+# The same miss at every node, to the round-off of poses a few metres from
+# the arm base (measured spread over the nodes: 2e-12 mm).
+SAME_MISS_TOL_MM = 1e-6
 
 
 def true_target() -> FloatArray:
@@ -195,6 +204,101 @@ def test_tracked_beams_are_fixed_by_their_arguments(
 
     assert first.tobytes() == second.tobytes()
     assert np.all(np.abs(first - other).max(axis=(1, 2)) > 1e-6)
+
+
+@pytest.mark.parametrize("turn_deg", [1.0, 3.0, 5.0])
+def test_a_tool_error_is_the_same_miss_at_every_node_however_the_phantom_lies(
+    room: Room, T_room_tool: FloatArray, noise: LocalizationNoise, turn_deg: float
+) -> None:
+    # A perfect arm and perfect imaging follow the phantom exactly, so in the
+    # frame of the phantom the real source frame of every node is its nominal
+    # tool frame times one fixed transform, the tool error. The target centre
+    # lies on the nominal axis at the source-to-target distance, 800 mm, so
+    # the miss is the same at every node: the part of (0, 0, 800) - offset
+    # across the tilted axis. To first order that is the offset across the
+    # axis less 800 mm times the tilt, (0.4 - 0.48, -0.3 - 0.64) mm, 0.943 mm
+    # long. Taken as a room-frame displacement at the planned orientation, as
+    # it once was, the miss ran from 0.917 to 0.967 mm at 3 degrees.
+    arm = replace(
+        KinematicError.none(),
+        tool_offset_mm=SMALL_TOOL_OFFSET_MM,
+        tool_tilt_rad=SMALL_TOOL_TILT_RAD,
+    )
+    turn_rad = np.deg2rad(turn_deg) * np.array([0.6, -0.64, 0.48])
+    T_room_target = make_transform(rotation_from_vector(turn_rad), TARGET_SHIFT_MM)
+    tilt = rotation_from_vector(np.append(SMALL_TOOL_TILT_RAD, 0.0))
+    aim_mm = np.array([0.0, 0.0, room.node_config.source_to_target_mm])
+    expected_mm = float(np.linalg.norm((tilt.T @ (aim_mm - SMALL_TOOL_OFFSET_MM))[:2]))
+
+    T_target_source = tracked_beams(room, state_of(arm, None), T_room_target, noise)
+
+    miss_mm = np.linalg.norm(axis_miss_mm(T_target_source), axis=1)
+    assert np.linalg.norm(turn_rad) == pytest.approx(np.deg2rad(turn_deg), abs=1e-12)
+    assert expected_mm == pytest.approx(0.9430, rel=0.0, abs=5e-5)
+    assert expected_mm == pytest.approx(np.hypot(0.08, 0.94), rel=0.0, abs=1e-3)
+    assert np.ptp(miss_mm) < SAME_MISS_TOL_MM
+    np.testing.assert_allclose(miss_mm, expected_mm, rtol=0.0, atol=SAME_MISS_TOL_MM)
+    assert_same_poses(
+        T_target_source,
+        T_room_tool @ make_transform(tilt, SMALL_TOOL_OFFSET_MM),
+    )
+
+
+def test_a_calibrated_arm_error_leaves_the_tool_error_and_nothing_else(
+    room: Room, T_room_tool: FloatArray, noise: LocalizationNoise
+) -> None:
+    # The arm error has not changed since the path was calibrated, so the
+    # laser is back on its nominal axis and the source sits at the tool error
+    # in every nominal tool frame, wherever the phantom is. No product of the
+    # arm error and the tool error is left over.
+    state = state_of(with_tool_error(ARM_ERROR), ARM_ERROR)
+    T_tool_source = make_transform(
+        rotation_from_vector(np.append(TOOL_TILT_RAD, 0.0)), TOOL_OFFSET_MM
+    )
+
+    for T_room_target in (np.eye(4), true_target()):
+        T_target_source = tracked_beams(room, state, T_room_target, noise)
+
+        assert_same_poses(T_target_source, T_room_tool @ T_tool_source)
+
+
+@pytest.mark.parametrize(
+    ("T_room_target", "message"),
+    [
+        (np.diag([1.01, 1.01, 1.01, 1.0]), "not orthonormal"),
+        (np.diag([1.0, 1.0, -1.0, 1.0]), "determinant -1"),
+        (np.diag([1.0, 1.0, 1.0, 2.0]), "last row"),
+        (np.eye(3), "expected shape"),
+        (np.eye(4)[np.newaxis], "expected shape"),
+        (np.full((4, 4), np.nan), "must be finite"),
+    ],
+)
+def test_tracked_beams_need_a_rigid_target_pose(
+    room: Room, noise: LocalizationNoise, T_room_target: FloatArray, message: str
+) -> None:
+    with pytest.raises(ValueError, match=message) as raised:
+        tracked_beams(room, MachineState.nominal(2), T_room_target, noise)
+
+    assert str(raised.value).startswith("T_room_target: ")
+
+
+def test_delivery_refuses_a_plan_with_a_node_out_of_reach(
+    room: Room, noise: LocalizationNoise
+) -> None:
+    # Nodes 3 and 17 are flagged out of reach; their rows of joint angles
+    # would be used as they are, on the node or not.
+    reachable = room.plan.reachable.copy()
+    reachable[[3, 17]] = False
+    crippled = replace(room, plan=NodePlan(room.plan.joints_rad, reachable))
+    state = MachineState.nominal(2)
+    message = r"node\(s\) \[3, 17\] of the plan are not reachable"
+
+    with pytest.raises(ValueError, match=message):
+        arm_pose_error(crippled, state, BeamAxis.LASER)
+    with pytest.raises(ValueError, match=message):
+        fixed_beams(crippled, state, BeamAxis.RADIATION)
+    with pytest.raises(ValueError, match=message):
+        tracked_beams(crippled, state, np.eye(4), noise)
 
 
 @pytest.mark.parametrize("change", [-1, 1])

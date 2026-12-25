@@ -71,7 +71,8 @@ def measure_e2e(
         Planned and delivered dose on each film, shape (rows, cols) each, in
         the order of ``films``.
     metric
-        Isodose level of the centroid and the two penumbra levels.
+        Isodose level of the centroid, the two penumbra levels and the step
+        of the profiles on which they are located.
 
     Raises
     ------
@@ -88,7 +89,9 @@ def measure_e2e(
             centre_mm - isodose_centroid_mm(film, plan, metric.isodose_level)
         )
         widths_mm.append(
-            penumbra_width_mm(film, dose, centre_mm, metric.penumbra_levels)
+            penumbra_width_mm(
+                film, dose, centre_mm, metric.penumbra_levels, metric.profile_step_px
+            )
         )
     axes = np.concatenate([[film.u_axis, film.v_axis] for film in films])
     offset_mm, _, rank, _ = np.linalg.lstsq(axes, np.concatenate(offsets_mm))

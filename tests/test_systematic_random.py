@@ -49,19 +49,24 @@ TARGET_TURN_RAD = np.deg2rad([2.0, -3.0, 2.5])
 # and the centroid on 1 mm pixels is good to 0.003 mm.
 SHIFT_TOL_MM = 0.025
 
-# A rigid shift changes the blur read on 1 mm pixels by 0.7 % at most over
-# the lengths tried here (2.8225 mm planned, 2.8419 mm at 2 mm): within 2 %.
+# A rigid shift along x changes the blur by 0.6 % at most over the lengths
+# tried here (2.7725 mm planned, 2.7770 mm at 1 mm, 2.7889 mm at 2 mm),
+# because the sagittal film, fixed in the phantom, then cuts the dose off its
+# centre: within 2 %.
 BLUR_UNCHANGED = 0.02
 
-# Random error of 2 mm per beam widens the planned edge of 2.82 mm by 0.29 to
-# 0.41 mm over fourteen seeds tried; of 1 mm, by 0.07 to 0.11 mm.
+# Random error of 2 mm per beam widens the planned edge of 2.77 mm by 0.27 to
+# 0.37 mm over the fourteen seeds from SEED on; of 1 mm, by 0.06 to 0.10 mm.
 BLUR_RISE_MM = 0.2
 
-# How far the centroid may move under random error. The centroid follows the
-# mean of the shifts of the n beams. Each shift has a root-mean-square length
-# of m, so their mean has one of m / sqrt(n): 0.17 mm for m = 2 mm and the
-# 140 beams of the plan. The bound is three times that, 0.51 mm, which the
-# length of a three-dimensional normal vector exceeds six times in a million.
+# How far the centroid may move under random error. Each of the n beams is
+# shifted by a vector of root-mean-square length m. The centroid follows the
+# point closest to the shifted beam axes, and each beam constrains only the
+# two axes across it, so the centroid moves by about 1.27 m / sqrt(n) and
+# not by the mean of the shifts, m / sqrt(n): 0.21 mm for m = 2 mm and the
+# 140 beams of the plan. The bound is 3 m / sqrt(n) = 0.51 mm, 2.4 times
+# that, which the length of such a vector exceeds eight times in ten
+# thousand.
 CENTROID_BOUND_FACTOR = 3.0
 
 # Agreement of two computations of the same dose, of the order of 90, and of
@@ -206,7 +211,7 @@ def test_plan_is_the_error_free_delivery_on_the_display_films(
     assert comparison.reference_max == simulator.planned_max
     assert comparison.magnitude_mm == MAGNITUDE_MM
     assert comparison.plan.result.total_mm < READING_TOL_MM
-    assert comparison.plan.result.penumbra_mm == pytest.approx(2.8225, abs=1e-3)
+    assert comparison.plan.result.penumbra_mm == pytest.approx(2.7725, abs=1e-3)
     assert [film.pixel_mm for film in films] == [0.25, 0.25]
     for delivery in (comparison.plan, comparison.systematic, comparison.random):
         assert [dose.shape for dose in delivery.films] == [(321, 321), (321, 321)]
@@ -378,7 +383,7 @@ def test_comparison_refuses_films_that_do_not_match_the_dose_model(
 
 
 def test_summary_at_zero_is_the_plan(summary: ShiftBlurSummary) -> None:
-    assert summary.planned_blur_mm == pytest.approx(2.8225, abs=1e-3)
+    assert summary.planned_blur_mm == pytest.approx(2.7725, abs=1e-3)
     for shift_mm in (summary.systematic_shift_mm, summary.random_shift_mm):
         assert shift_mm[0] < READING_TOL_MM
     for blur_mm in (summary.systematic_blur_mm, summary.random_blur_mm):
@@ -410,8 +415,8 @@ def test_random_blur_grows_with_the_error_and_its_shift_stays_small(
         for magnitude_mm in summary.magnitudes_mm
     ]
 
-    # 1 mm of random error widens the edge by 0.07 to 0.11 mm, 2 mm by 0.29 to
-    # 0.41 mm: the blur grows faster than the error.
+    # 1 mm of random error widens the edge by 0.06 to 0.10 mm, 2 mm by 0.27 to
+    # 0.37 mm: the blur grows faster than the error.
     rise_mm = summary.random_blur_mm - summary.planned_blur_mm
     assert rise_mm[1] > 0.05
     assert rise_mm[2] > BLUR_RISE_MM

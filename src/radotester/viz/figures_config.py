@@ -19,8 +19,8 @@ from pydantic import (
 )
 
 from radotester.configio import ConfigModel, Vector3, load_config
-from radotester.montecarlo.e2e import RunSettings
 from radotester.montecarlo.localization import RoomAxis, SweepSettings
+from radotester.montecarlo.parallel import RunSettings
 from radotester.montecarlo.sensitivity import SobolSettings, StudySettings
 
 MRAD_PER_RAD = 1e3

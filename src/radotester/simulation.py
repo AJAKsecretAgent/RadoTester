@@ -223,7 +223,16 @@ def simulate_e2e(
     ValueError
         As ``delivered_films``, or if the delivered dose cannot be read: its
         isodose region touches the edge of a film or a penumbra level is not
-        crossed inside one.
+        crossed inside one. That happens once the dose is displaced by more
+        than about 20 mm.
+
+    Notes
+    -----
+    The films are fixed in the phantom. A shift of the whole dose by several
+    mm along target x or y carries it out of the plane of one film, which
+    then cuts it off-centre: the blur rises by about 0.004 mm per mm squared
+    of shift (0.03 mm at 3 mm, 0.4 mm at 10 mm), although no beam has moved
+    against another.
     """
     delivered = delivered_films(simulator, state, noise, T_room_target)
     return measure_e2e(

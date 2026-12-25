@@ -120,11 +120,13 @@ systematic_vs_random:
   size_px: [1800, 1200]
 
 # Error budget: which error source causes the end-to-end error, at the
-# standard deviations of errors.yaml. Two panels of Sobol indices, one for the
-# total end-to-end offset and one for the blur of the films, each with the
-# first-order and the total-order index of every error source, and one line
-# that compares the root sum of squares of the sources taken one at a time
-# with the root mean square of all together.
+# standard deviations of errors.yaml. Three panels, one row per error source.
+# The first shows the root-mean-square end-to-end offset in mm with each
+# source alone active, with two vertical lines: the root sum of squares of
+# those values and the root-mean-square offset with all sources together. The
+# other two show Sobol indices, one panel for the total end-to-end offset and
+# one for the blur of the films, each with the first-order and the
+# total-order index of every error source.
 error_budget:
   # Base sample of the Sobol design, a power of two. The design holds this
   # many rows times the number of error sources plus two: 512 x 9 = 4608
@@ -138,8 +140,9 @@ error_budget:
   resample_count: 100
   confidence_level: 0.95
 
-  # Samples behind the root-sum-square comparison. Each is delivered once per
-  # error source and once with all sources: 500 x 8 = 4000 deliveries.
+  # Samples behind the first panel, the root-sum-square comparison. Each is
+  # delivered once per error source and once with all sources: 500 x 8 = 4000
+  # deliveries.
   # Source: chosen for this figure; with 500 samples each root-mean-square
   # offset is known to about 3 %.
   comparison_sample_count: 500
@@ -152,7 +155,8 @@ error_budget:
 
   # Width and height of the image, drawn at 200 px per inch like the figures
   # above.
-  # Source: layout choice made for this project's figures.
+  # Source: layout choice made for this project's figures; the three panels
+  # and their words were checked to read at this size shown at half width.
   size_px: [1800, 900]
 
 # End-to-end histogram: the total end-to-end offset of simulated deliveries

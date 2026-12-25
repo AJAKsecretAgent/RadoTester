@@ -3,6 +3,9 @@
 Lengths in mm, image sizes in px. The figures are drawn from data written by
 hand, so that no simulation runs here. Every comparison states its absolute
 tolerance and switches the relative one off.
+
+The error budget figure has three panels: panel 0 shows each source alone,
+panels 1 and 2 the Sobol indices of the offset and of the blur.
 """
 
 import itertools
@@ -18,8 +21,9 @@ from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.colors import to_hex
 from matplotlib.container import BarContainer
 from matplotlib.figure import Figure
+from matplotlib.lines import Line2D
 from matplotlib.patches import Rectangle
-from matplotlib.text import Text
+from matplotlib.text import Annotation, Text
 from matplotlib.transforms import Bbox
 from pydantic import ValidationError
 
@@ -31,7 +35,6 @@ from radotester.montecarlo.sensitivity import (
 )
 from radotester.viz.budget_figure import (
     bar_name,
-    comparison_statement,
     draw_budget_figure,
     draw_histogram_figure,
 )
@@ -68,6 +71,16 @@ PENUMBRA_TOTAL = np.array([0.27, 0.09, 0.76, 0.24, 0.26, 0.02, 0.11])
 FIRST_CONF = np.array([0.08, 0.04, 0.09, 0.07, 0.06, 0.01, 0.02])
 TOTAL_CONF = np.array([0.05, 0.015, 0.085, 0.045, 0.055, 0.005, 0.025])
 
+# Hand-written root-mean-square offsets with each source alone, every value
+# different from the others, one of them zero and three of them equal at two
+# decimals of a millimetre. In thousandths of a millimetre their squares add
+# up as 2^2 + 3^2 + 6^2 = 7^2, 7^2 + 24^2 = 25^2, 25^2 + 60^2 = 65^2 and
+# 65^2 + 72^2 = 97^2: a root sum of squares of 0.097 mm.
+ALONE_MM = np.array([0.060, 0.024, 0.072, 0.003, 0.006, 0.000, 0.002])
+ALONE_LABELS = ["0.060", "0.024", "0.072", "0.003", "0.006", "0.000", "0.002"]
+RSS_MM = 0.097
+ALL_TOGETHER_MM = 0.101
+
 # Hand-written offsets of five deliveries: one of them above the tolerance.
 TOTALS_MM = np.array([0.1, 0.2, 0.3, 0.4, 1.0])
 TOLERANCE_MM = 0.95
@@ -85,10 +98,15 @@ def hand_study() -> BudgetStudy:
     comparison = RssComparison(
         sample_count=45,
         sources=SOURCES,
-        source_rms_mm=np.array([0.3, 0.4, 0.0, 0.0, 0.0, 0.0, 0.0]),
-        full_rms_mm=0.5125,
+        source_rms_mm=ALONE_MM,
+        full_rms_mm=ALL_TOGETHER_MM,
     )
     return BudgetStudy(sensitivity, comparison)
+
+
+def with_comparison(study: BudgetStudy, comparison: RssComparison) -> BudgetStudy:
+    """Return ``study`` with another root-sum-square comparison."""
+    return BudgetStudy(study.sensitivity, comparison)
 
 
 def histogram_config(
@@ -113,6 +131,20 @@ def bars_by_name(figure: Figure, panel: int) -> dict[str, Rectangle]:
     }
 
 
+def value_labels(figure: Figure) -> list[Annotation]:
+    """Return the values written at the bars of the first panel, from the top."""
+    return [text for text in figure.axes[0].texts if isinstance(text, Annotation)]
+
+
+def reference_lines(figure: Figure) -> dict[str, Line2D]:
+    """Return the named vertical lines of the first panel by their names."""
+    return {
+        str(line.get_gid()): line
+        for line in figure.axes[0].get_lines()
+        if line.get_gid()
+    }
+
+
 def shown_tick_labels(axis: Axis) -> list[Text]:
     """Return the labels of the ticks of one drawn axis that lie within its view."""
     low, high = sorted(axis.get_view_interval())
@@ -122,10 +154,10 @@ def shown_tick_labels(axis: Axis) -> list[Text]:
 
 
 def all_texts(figure: Figure) -> list[Text]:
-    """Return every shown text: titles, labels, ticks, keys and figure texts."""
+    """Return every shown text: titles, labels, ticks, values, keys, figure texts."""
     texts: list[Text] = list(figure.texts)
     for axes in figure.axes:
-        texts += [axes.title, axes.xaxis.label, axes.yaxis.label]
+        texts += [axes.title, axes.xaxis.label, axes.yaxis.label, *axes.texts]
         texts += shown_tick_labels(axes.xaxis) + shown_tick_labels(axes.yaxis)
     for legend in figure.legends:
         texts += legend.get_texts()
@@ -268,36 +300,231 @@ def test_missing_section_and_unknown_setting_are_rejected(
 # --- the error budget figure -----------------------------------------------
 
 
-def test_budget_figure_has_two_panels_sharing_the_axis_of_sources(
+def test_budget_figure_has_three_panels_sharing_the_axis_of_sources(
     budget_figure: Figure,
 ) -> None:
-    offset_axes, penumbra_axes = budget_figure.axes
+    alone_axes, offset_axes, penumbra_axes = budget_figure.axes
 
-    assert offset_axes.get_shared_y_axes().joined(offset_axes, penumbra_axes)
-    assert "offset (mm)" in offset_axes.get_title(loc="left")
-    assert "Blur" in penumbra_axes.get_title(loc="left")
-    assert penumbra_axes.get_title(loc="left").endswith("(mm)")
-    for axes in budget_figure.axes:
+    assert alone_axes.get_shared_y_axes().joined(alone_axes, offset_axes)
+    assert alone_axes.get_shared_y_axes().joined(alone_axes, penumbra_axes)
+    assert alone_axes.get_title(loc="left") == "Each source alone"
+    # The Sobol panels show a dimensionless index, so their titles carry no unit.
+    assert offset_axes.get_title(loc="left") == "Offset sensitivity"
+    assert penumbra_axes.get_title(loc="left") == "Blur sensitivity"
+    for axes in (offset_axes, penumbra_axes):
         assert axes.get_xlabel().startswith("Sobol index")
         assert "90 % interval" in axes.get_xlabel()
+
+
+def test_first_panel_states_its_quantity_its_unit_and_its_sample_count(
+    budget_figure: Figure,
+) -> None:
+    label = budget_figure.axes[0].get_xlabel()
+
+    assert label.startswith("root-mean-square end-to-end offset")
+    assert "of 45 simulated deliveries" in label
+    assert label.endswith("(mm)")
 
 
 def test_budget_figure_names_every_source_once_from_the_top(
     budget_figure: Figure,
 ) -> None:
-    axes = budget_figure.axes[0]
+    axes, *others = budget_figure.axes
     labels = [tick.get_text() for tick in axes.get_yticklabels()]
     low, high = axes.get_ylim()
 
     assert labels == [ERROR_SOURCES[source].label for source in SOURCES]
     assert labels[0] == "joint encoder offset"
+    assert all(tick.get_visible() for tick in axes.get_yticklabels())
+    # The names are drawn once, on the left: the other panels show none.
+    for other in others:
+        assert not any(tick.get_visible() for tick in other.get_yticklabels())
     # The axis runs downward, so the first source is on top.
     assert low > high
 
 
+# --- the first panel: each source alone ------------------------------------
+
+
+def test_each_source_has_one_bar_as_long_as_its_offset_alone(
+    budget_figure: Figure,
+) -> None:
+    bars = bars_by_name(budget_figure, 0)
+
+    assert len(bars) == len(SOURCES)
+    for index, source in enumerate(SOURCES):
+        bar = bars[bar_name(source, "alone")]
+        assert bar.get_x() == 0.0
+        assert bar.get_width() == pytest.approx(ALONE_MM[index], rel=0.0, abs=ROUND_OFF)
+        # The bar lies on the row of its source.
+        centre = bar.get_y() + bar.get_height() / 2.0
+        assert centre == pytest.approx(index, rel=0.0, abs=ROUND_OFF)
+
+
+def test_bars_of_the_sources_alone_have_the_solid_colour_of_their_source(
+    budget_figure: Figure,
+) -> None:
+    bars = bars_by_name(budget_figure, 0)
+
+    for source in SOURCES:
+        bar = bars[bar_name(source, "alone")]
+        assert to_hex(bar.get_facecolor()) == EXPECTED_COLOURS[source.value]
+        assert to_hex(bar.get_facecolor()) == ERROR_SOURCES[source].colour
+        assert bar.get_facecolor()[3] == 1.0
+        assert bar.get_hatch() is None
+
+
+def test_bars_follow_the_rows_whatever_the_order_of_the_comparison() -> None:
+    study = hand_study()
+    backwards = RssComparison(
+        sample_count=45,
+        sources=SOURCES[::-1],
+        source_rms_mm=ALONE_MM[::-1],
+        full_rms_mm=ALL_TOGETHER_MM,
+    )
+
+    bars = bars_by_name(
+        draw_budget_figure(with_comparison(study, backwards), (1800, 900)), 0
+    )
+
+    for index, source in enumerate(SOURCES):
+        bar = bars[bar_name(source, "alone")]
+        assert bar.get_width() == pytest.approx(ALONE_MM[index], rel=0.0, abs=ROUND_OFF)
+        centre = bar.get_y() + bar.get_height() / 2.0
+        assert centre == pytest.approx(index, rel=0.0, abs=ROUND_OFF)
+
+
+def test_each_bar_carries_its_value_to_a_thousandth_of_a_millimetre(
+    budget_figure: Figure,
+) -> None:
+    labels = value_labels(budget_figure)
+
+    assert [label.get_text() for label in labels] == ALONE_LABELS
+    # Two decimals would not tell 0.003 mm from 0.002 mm, nor from nothing.
+    assert len(set(ALONE_LABELS)) == len(SOURCES)
+    for index, label in enumerate(labels):
+        end_mm, row = label.xy
+        assert end_mm == pytest.approx(ALONE_MM[index], rel=0.0, abs=ROUND_OFF)
+        assert row == pytest.approx(index, rel=0.0, abs=ROUND_OFF)
+        assert label.get_horizontalalignment() == "left"
+        # The values are written in the ink of the text, not in a source colour.
+        assert to_hex(label.get_color()) == "#191919"
+
+
+def test_reference_lines_sit_at_the_root_sum_of_squares_and_at_all_together(
+    budget_figure: Figure,
+) -> None:
+    axes = budget_figure.axes[0]
+    lines = reference_lines(budget_figure)
+
+    assert set(lines) == {"all_sources", "root_sum_of_squares"}
+    for name, position_mm in (
+        ("all_sources", ALL_TOGETHER_MM),
+        ("root_sum_of_squares", RSS_MM),
+    ):
+        np.testing.assert_allclose(
+            lines[name].get_xdata(), position_mm, rtol=0.0, atol=ROUND_OFF
+        )
+        # The line crosses the panel from its bottom to its top.
+        assert list(lines[name].get_ydata()) == [0.0, 1.0]
+        assert lines[name].get_transform() == axes.get_xaxis_transform()
+    assert lines["all_sources"].get_linestyle() == "-"
+    assert lines["root_sum_of_squares"].get_linestyle() == "--"
+    # Both lines, and the value written at the longest bar, are in view.
+    left, right = axes.get_xlim()
+    assert left == 0.0
+    assert right > ALL_TOGETHER_MM > RSS_MM > max(ALONE_MM)
+
+
+def test_root_sum_of_squares_line_follows_the_bars() -> None:
+    # Sources alone at 0.3 and 0.4 mm: a root sum of squares of 0.5 mm.
+    comparison = RssComparison(
+        sample_count=45,
+        sources=SOURCES,
+        source_rms_mm=np.array([0.3, 0.4, 0.0, 0.0, 0.0, 0.0, 0.0]),
+        full_rms_mm=0.45,
+    )
+
+    figure = draw_budget_figure(with_comparison(hand_study(), comparison), (1800, 900))
+
+    lines = reference_lines(figure)
+    np.testing.assert_allclose(
+        lines["root_sum_of_squares"].get_xdata(), 0.5, rtol=0.0, atol=ROUND_OFF
+    )
+    np.testing.assert_allclose(
+        lines["all_sources"].get_xdata(), 0.45, rtol=0.0, atol=ROUND_OFF
+    )
+    # The farther line is in view whichever of the two it is.
+    assert figure.axes[0].get_xlim()[1] > 0.5
+
+
+def test_key_of_the_reference_lines_states_their_values_in_mm(
+    budget_figure: Figure,
+) -> None:
+    _, key = budget_figure.legends
+    lines = reference_lines(budget_figure)
+
+    assert [text.get_text() for text in key.get_texts()] == [
+        "all sources together: 0.101 mm",
+        "root sum of squares of the sources alone: 0.097 mm",
+    ]
+    # Each entry is drawn as its line is.
+    assert [handle.get_linestyle() for handle in key.get_lines()] == [
+        lines["all_sources"].get_linestyle(),
+        lines["root_sum_of_squares"].get_linestyle(),
+    ]
+
+
+def test_value_written_over_the_reference_lines_stays_readable() -> None:
+    # One source far above the others: sources alone at 0.40 and 0.09 mm have
+    # a root sum of squares of 0.41 mm, so the value written at the end of the
+    # longer bar reaches over both lines.
+    comparison = RssComparison(
+        sample_count=45,
+        sources=SOURCES,
+        source_rms_mm=np.array([0.0, 0.0, 0.40, 0.09, 0.0, 0.0, 0.0]),
+        full_rms_mm=0.42,
+    )
+    figure = draw_budget_figure(with_comparison(hand_study(), comparison), (1800, 900))
+    axes = figure.axes[0]
+    lines = reference_lines(figure)
+    label = value_labels(figure)[2]
+    box = dict(text_boxes(figure))["0.400"]
+
+    assert label.get_text() == "0.400"
+    background = label.get_bbox_patch()
+    assert background is not None
+    # The value has a ground of the surface colour and is drawn over the lines.
+    assert to_hex(background.get_facecolor()) == "#ffffff"
+    for line in lines.values():
+        (position_mm, _) = line.get_xdata()
+        line_px = axes.transData.transform((position_mm, 2.0))[0]
+        assert box.x0 < line_px < box.x1
+        assert label.get_zorder() > line.get_zorder()
+    # It ends within the panel.
+    assert box.x1 < axes.get_window_extent().x1
+
+
+def test_value_at_a_bar_as_long_as_the_farther_line_ends_within_the_panel() -> None:
+    comparison = RssComparison(
+        sample_count=45,
+        sources=SOURCES,
+        source_rms_mm=np.array([0.0, 0.0, 0.4, 0.0, 0.0, 0.0, 0.0]),
+        full_rms_mm=0.4,
+    )
+    figure = draw_budget_figure(with_comparison(hand_study(), comparison), (1800, 900))
+
+    box = dict(text_boxes(figure))["0.400"]
+
+    assert box.x1 < figure.axes[0].get_window_extent().x1
+
+
+# --- the panels of Sobol indices -------------------------------------------
+
+
 @pytest.mark.parametrize(
     ("panel", "first", "total"),
-    [(0, OFFSET_FIRST, OFFSET_TOTAL), (1, PENUMBRA_FIRST, PENUMBRA_TOTAL)],
+    [(1, OFFSET_FIRST, OFFSET_TOTAL), (2, PENUMBRA_FIRST, PENUMBRA_TOTAL)],
 )
 def test_bars_show_the_indices_of_their_panel(
     budget_figure: Figure, panel: int, first: np.ndarray, total: np.ndarray
@@ -316,7 +543,7 @@ def test_bars_show_the_indices_of_their_panel(
         assert pale.get_y() == pytest.approx(centre, rel=0.0, abs=ROUND_OFF)
 
 
-@pytest.mark.parametrize("panel", [0, 1])
+@pytest.mark.parametrize("panel", [1, 2])
 def test_bars_have_the_colour_of_their_source_and_differ_by_hatch_and_lightness(
     budget_figure: Figure, panel: int
 ) -> None:
@@ -336,8 +563,8 @@ def test_bars_have_the_colour_of_their_source_and_differ_by_hatch_and_lightness(
 
 def test_confidence_intervals_are_drawn_as_error_bars(budget_figure: Figure) -> None:
     for axes, first, total in (
-        (budget_figure.axes[0], OFFSET_FIRST, OFFSET_TOTAL),
-        (budget_figure.axes[1], PENUMBRA_FIRST, PENUMBRA_TOTAL),
+        (budget_figure.axes[1], OFFSET_FIRST, OFFSET_TOTAL),
+        (budget_figure.axes[2], PENUMBRA_FIRST, PENUMBRA_TOTAL),
     ):
         first_bars, total_bars = (
             container
@@ -361,7 +588,7 @@ def test_confidence_intervals_are_drawn_as_error_bars(budget_figure: Figure) -> 
 def test_key_tells_the_two_indices_apart_in_a_neutral_ink(
     budget_figure: Figure,
 ) -> None:
-    (key,) = budget_figure.legends
+    key, _ = budget_figure.legends
     solid, pale = key.get_patches()
 
     assert [text.get_text() for text in key.get_texts()] == [
@@ -372,18 +599,6 @@ def test_key_tells_the_two_indices_apart_in_a_neutral_ink(
     assert to_hex(solid.get_facecolor()) not in EXPECTED_COLOURS.values()
     assert solid.get_hatch() is None
     assert pale.get_hatch()
-
-
-def test_statement_compares_the_root_sum_of_squares_with_all_together(
-    budget_figure: Figure,
-) -> None:
-    statement = comparison_statement(hand_study().comparison)
-
-    # Sources alone at 0.3 and 0.4 mm: a root sum of squares of 0.5 mm.
-    assert "45 simulated deliveries" in statement
-    assert "0.512 mm with all sources together" in statement
-    assert "0.500 mm as the root sum of squares" in statement
-    assert statement in [text.get_text() for text in all_texts(budget_figure)]
 
 
 def test_budget_figure_has_the_requested_size() -> None:
@@ -483,7 +698,7 @@ def test_no_text_collides_or_leaves_the_image_at_the_shipped_sizes(
 
 
 def test_collision_check_sees_the_text_of_a_cramped_figure() -> None:
-    assert colliding_texts(draw_budget_figure(hand_study(), (700, 300))) != []
+    assert colliding_texts(draw_budget_figure(hand_study(), (900, 450))) != []
 
 
 def test_drawing_leaves_the_global_settings_alone() -> None:
@@ -527,6 +742,24 @@ def test_saved_budget_figure_changes_with_its_data(tmp_path: Path) -> None:
         ),
         study.comparison,
     )
+
+    first = save_png(draw_budget_figure(study, (1800, 900)), tmp_path / "first.png")
+    second = save_png(draw_budget_figure(changed, (1800, 900)), tmp_path / "second.png")
+
+    assert first.read_bytes() != second.read_bytes()
+
+
+def test_saved_budget_figure_changes_with_the_offset_of_all_sources_together(
+    tmp_path: Path,
+) -> None:
+    study = hand_study()
+    comparison = RssComparison(
+        sample_count=45,
+        sources=SOURCES,
+        source_rms_mm=ALONE_MM,
+        full_rms_mm=ALL_TOGETHER_MM + 0.001,
+    )
+    changed = with_comparison(study, comparison)
 
     first = save_png(draw_budget_figure(study, (1800, 900)), tmp_path / "first.png")
     second = save_png(draw_budget_figure(changed, (1800, 900)), tmp_path / "second.png")

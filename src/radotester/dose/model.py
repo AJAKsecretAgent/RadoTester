@@ -5,6 +5,7 @@ with its origin at the target centre. The phantom is a sphere centred on that
 origin. Levels are fractions of a maximum, between 0 and 1.
 """
 
+import math
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Literal, Self, get_args
@@ -33,6 +34,11 @@ def _positive(value: float, name: str) -> None:
     """Raise ``ValueError`` unless ``value`` is finite and above zero."""
     if not (np.isfinite(value) and value > 0.0):
         raise ValueError(f"{name}: must be finite and positive, got {value}")
+
+
+def _is_whole(ratio: float) -> bool:
+    """Return whether ``ratio`` is a whole number, to the round-off of a division."""
+    return math.isclose(ratio, round(ratio))
 
 
 def _level_pair(levels: tuple[float, float], name: str) -> None:
@@ -115,8 +121,9 @@ class FilmPlane:
     Raises
     ------
     ValueError
-        If an axis is not of shape (3,), a size is not finite and positive, or
-        the half width is not a whole number of pixels.
+        If an axis is not of shape (3,), the two axes are not unit vectors at
+        right angles, a size is not finite and positive, or the half width is
+        not a whole number of pixels.
     """
 
     name: str
@@ -126,11 +133,17 @@ class FilmPlane:
     pixel_mm: float
 
     def __post_init__(self) -> None:
-        """Freeze both axes and check the sizes."""
+        """Freeze both axes and check them and the sizes."""
         freeze_fields(self, {"u_axis": (3,), "v_axis": (3,)})
+        axes = np.stack([self.u_axis, self.v_axis])
+        if not np.allclose(axes @ axes.T, np.eye(len(axes))):
+            raise ValueError(
+                f"film {self.name}: u_axis and v_axis must be unit vectors at "
+                f"right angles, got {self.u_axis.tolist()} and {self.v_axis.tolist()}"
+            )
         _positive(self.half_width_mm, "half_width_mm")
         _positive(self.pixel_mm, "pixel_mm")
-        if not (self.half_width_mm / self.pixel_mm).is_integer():
+        if not _is_whole(self.half_width_mm / self.pixel_mm):
             raise ValueError(
                 f"half_width_mm: {self.half_width_mm} is not a whole number of "
                 f"pixels of {self.pixel_mm} mm"
@@ -173,7 +186,7 @@ class TargetBall:
 
 @dataclass(frozen=True, eq=False)
 class E2EMetric:
-    """Levels at which the end-to-end test reads a film.
+    """Levels at which the end-to-end test reads a film, and how finely.
 
     Attributes
     ----------
@@ -182,25 +195,34 @@ class E2EMetric:
     penumbra_levels
         Upper and lower fraction of a film's maximum between which the blur
         is measured.
+    profile_step_px
+        Distance, in pixels of a film, between the samples of the dose
+        profiles on which the two penumbra levels are located.
 
     Raises
     ------
     ValueError
-        If a level is not strictly between 0 and 1, or the penumbra levels
-        are not given upper first.
+        If a level is not strictly between 0 and 1, the penumbra levels are
+        not given upper first, or the step is not above 0 and at most 1.
     """
 
     isodose_level: float
     penumbra_levels: tuple[float, float]
+    profile_step_px: float
 
     def __post_init__(self) -> None:
-        """Check the levels and store the pair as a tuple."""
+        """Check the levels and the step, and store the pair as a tuple."""
         if not 0.0 < self.isodose_level < 1.0:
             raise ValueError(
                 f"isodose_level: must lie between 0 and 1, got {self.isodose_level}"
             )
         _level_pair(self.penumbra_levels, "penumbra_levels")
         object.__setattr__(self, "penumbra_levels", tuple(self.penumbra_levels))
+        if not 0.0 < self.profile_step_px <= 1.0:
+            raise ValueError(
+                "profile_step_px: must be above 0 and at most 1 pixel, got "
+                f"{self.profile_step_px}"
+            )
 
 
 @dataclass(frozen=True, eq=False)
@@ -281,10 +303,15 @@ class BeamConfig(ConfigModel):
 
 
 class MetricConfig(ConfigModel):
-    """Levels of the end-to-end metric; ``penumbra_levels`` is upper, then lower."""
+    """Levels of the end-to-end metric; ``penumbra_levels`` is upper, then lower.
+
+    ``profile_step_px`` is the distance between two samples of the dose
+    profiles of the blur, in pixels of a film.
+    """
 
     isodose_level: Level
     penumbra_levels: LevelPair
+    profile_step_px: Annotated[float, Field(gt=0.0, le=1.0)]
 
 
 class TargetConfig(ConfigModel):
@@ -318,7 +345,7 @@ class FilmsConfig(ConfigModel):
     @model_validator(mode="after")
     def _whole_number_of_pixels(self) -> Self:
         for pixel_mm in (self.analysis_pixel_mm, self.display_pixel_mm):
-            if not (self.half_width_mm / pixel_mm).is_integer():
+            if not _is_whole(self.half_width_mm / pixel_mm):
                 raise ValueError(
                     "half_width_mm must be a whole number of pixels of either size"
                 )
@@ -391,7 +418,11 @@ def dose_model(
         films=_film_planes(config.films, config.films.analysis_pixel_mm),
         display_films=_film_planes(config.films, config.films.display_pixel_mm),
         ball=TargetBall(config.target.radius_mm, config.target.voxel_mm),
-        metric=E2EMetric(config.metric.isodose_level, config.metric.penumbra_levels),
+        metric=E2EMetric(
+            config.metric.isodose_level,
+            config.metric.penumbra_levels,
+            config.metric.profile_step_px,
+        ),
     )
 
 

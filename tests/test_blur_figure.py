@@ -429,7 +429,7 @@ def test_key_of_the_films_names_both_lines_and_the_centroid(
     assert [text.get_text() for text in legend.get_texts()] == [
         "70% of the film's maximum dose",
         "the same line of the plan",
-        "centroid of the dose above 70%",
+        "centroid of the dose in excess of 70%",
     ]
     solid, dashed, marker = legend.legend_handles
     assert (solid.get_linestyle(), dashed.get_linestyle()) == ("-", "--")
@@ -635,6 +635,22 @@ def test_figure_is_drawn_in_the_project_style_and_leaves_the_settings_alone(
     assert figure.axes[0].title.get_fontfamily() == ["DejaVu Sans"]
     assert figure.axes[0].title.get_fontweight() == "bold"
     assert figure.dpi == 200
+
+
+def test_colour_bar_points_upward_when_a_delivery_exceeds_the_planned_maximum(
+    simulator: Simulator, hand_figure: Figure
+) -> None:
+    # The hand-made cones are 50 and 40 high on a reference of 100: all on
+    # the scale. On a reference of 45 the plan and the systematic delivery
+    # exceed it and the random one does not.
+    hot = replace(hand_comparison(simulator), reference_max=45.0)
+
+    figure = draw_blur_figure(hot, HAND_CONFIG)
+
+    assert artist_named(hand_figure.axes[0], "dose").colorbar.extend == "neither"
+    image = artist_named(figure.axes[0], "dose")
+    assert image.colorbar.extend == "max"
+    assert image.get_clim() == (0.0, 1.0)
 
 
 def test_saved_png_has_the_configured_size(hand_figure: Figure, tmp_path: Path) -> None:

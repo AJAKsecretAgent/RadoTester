@@ -20,12 +20,16 @@ import numpy as np
 
 from radotester.errors.calibration import calibrate_path, residual_pose_error
 from radotester.errors.imaging import LocalizationNoise, localize_with_noise
-from radotester.errors.kinematic import KinematicError, kinematic_pose_error
+from radotester.errors.kinematic import (
+    KinematicError,
+    kinematic_pose_error,
+    tool_source_transform,
+)
 from radotester.errors.state import MachineState
 from radotester.kinematics.forward import forward_kinematics
 from radotester.kinematics.pose_error import BeamPoseError, apply_pose_error
 from radotester.room import Room
-from radotester.transforms import FloatArray, invert_transform
+from radotester.transforms import FloatArray, frozen_transform, invert_transform
 
 
 class BeamAxis(StrEnum):
@@ -38,6 +42,24 @@ class BeamAxis(StrEnum):
 def _without_tool_error(error: KinematicError) -> KinematicError:
     """Return ``error`` as the alignment laser sees it: with a perfect tool."""
     return replace(error, tool_offset_mm=np.zeros(3), tool_tilt_rad=np.zeros(2))
+
+
+def _planned_joints_rad(room: Room) -> FloatArray:
+    """Return the planned joint angles of every node, shape (n, 6), rad.
+
+    Raises
+    ------
+    ValueError
+        If a node of the plan is not reachable: its row holds the posture
+        that came closest, which need not be on the node.
+    """
+    unreachable = np.flatnonzero(~room.plan.reachable)
+    if unreachable.size:
+        raise ValueError(
+            f"node(s) {unreachable.tolist()} of the plan are not reachable: "
+            "no beam can be delivered from them"
+        )
+    return room.plan.joints_rad
 
 
 def arm_pose_error(room: Room, state: MachineState, axis: BeamAxis) -> BeamPoseError:
@@ -54,8 +76,13 @@ def arm_pose_error(room: Room, state: MachineState, axis: BeamAxis) -> BeamPoseE
     One pose error per node of ``room.plan``, shape (n, 3) each, mm and rad.
     The correction is applied to first order in the error size, as
     ``radotester.errors.calibration.residual_pose_error`` states.
+
+    Raises
+    ------
+    ValueError
+        If a node of the plan is not reachable.
     """
-    joints_rad = room.plan.joints_rad
+    joints_rad = _planned_joints_rad(room)
     seen = state.arm if axis is BeamAxis.RADIATION else _without_tool_error(state.arm)
     current = kinematic_pose_error(room.arm, seen, joints_rad)
     if state.arm_at_calibration is None:
@@ -75,8 +102,13 @@ def fixed_beams(room: Room, state: MachineState, axis: BeamAxis) -> FloatArray:
     -------
     ``T_target_source`` of every node of ``room.plan``, shape (n, 4, 4), mm;
     for the laser axis the source frame is that of the laser.
+
+    Raises
+    ------
+    ValueError
+        If a node of the plan is not reachable.
     """
-    T_room_tool = forward_kinematics(room.arm, room.plan.joints_rad)
+    T_room_tool = forward_kinematics(room.arm, _planned_joints_rad(room))
     return apply_pose_error(T_room_tool, arm_pose_error(room, state, axis))
 
 
@@ -87,9 +119,10 @@ def tracked_beams(
 
     Before each node the target is localised afresh by the imaging chain of
     ``state``. The planned beam of the node, which is its nominal tool pose
-    relative to the planned target, is re-aimed to follow the estimate; the
-    arm pose error of the radiation axis at that node then displaces it. The
-    result is fully determined by the arguments.
+    relative to the planned target, is re-aimed to follow the estimate. The
+    arm pose error of the laser axis at that node then displaces it, and the
+    tool error of ``state.arm`` takes the laser axis to the radiation source.
+    The result is fully determined by the arguments.
 
     Parameters
     ----------
@@ -98,7 +131,8 @@ def tracked_beams(
     state
         How the real machine differs from the nominal one.
     T_room_target
-        True pose of the target frame in the room frame, shape (4, 4), mm.
+        True pose of the target frame in the room frame, a rigid transform
+        of shape (4, 4), mm.
     noise
         Unit-variance draws for the localisations, one acquisition per node
         of ``room.plan``, in node order.
@@ -111,19 +145,30 @@ def tracked_beams(
     Raises
     ------
     ValueError
-        If ``noise`` does not hold one acquisition per node, or the
-        localisation fails as ``localize_with_noise`` states.
+        If ``T_room_target`` is not a rigid transform as
+        ``radotester.transforms.frozen_transform`` states, a node of the plan
+        is not reachable, ``noise`` does not hold one acquisition per node,
+        or the localisation fails as ``localize_with_noise`` states.
 
     Notes
     -----
-    The arm pose error is taken at the planned posture of each node and
-    applied in the room frame to the re-aimed pose. The small change of
-    posture that re-aiming needs is neglected: what is left out is of the
-    order of the pose error times the rotation of the target, plus the change
-    of the arm error over the shift of the target. This is valid for target
-    offsets of millimetres and rotations of a few degrees, and not beyond.
+    The tool error is applied as what it is, one fixed transform in the tool
+    frame, so its part of the result is exact for any pose of the phantom.
+
+    The arm error and its calibration record are taken at the planned posture
+    of each node and applied in the room frame to the re-aimed pose; the
+    change of posture that re-aiming needs is neglected. For a calibrated arm
+    what is left out is about one to two times the uncorrected arm error (the
+    calibration record plus the residual) times the rotation of the target in
+    rad: roughly 0.1 to 0.2 mm per node, and 0.02 mm in the mean over the
+    nodes, for a 3 mm raw arm error at 3 degrees. A pure shift of 5 mm leaves
+    about 0.02 mm. The calibration correction itself is of first order and
+    neglects 0.002 to 0.010 mm per node for raw arm misses of 1.4 to 4 mm.
+    The result is therefore valid for target offsets of millimetres and
+    rotations of a few degrees, and not beyond.
     """
-    T_target_tool = forward_kinematics(room.arm, room.plan.joints_rad)
+    T_room_target = frozen_transform(T_room_target, "T_room_target")
+    T_target_tool = forward_kinematics(room.arm, _planned_joints_rad(room))
     if len(noise) != len(T_target_tool):
         raise ValueError(
             f"noise holds {len(noise)} acquisitions, the plan has "
@@ -132,10 +177,11 @@ def tracked_beams(
     T_room_target_estimate = localize_with_noise(
         room.imaging, T_room_target, state.imaging, noise
     )
-    T_room_source = apply_pose_error(
+    T_room_laser = apply_pose_error(
         T_room_target_estimate @ T_target_tool,
-        arm_pose_error(room, state, BeamAxis.RADIATION),
+        arm_pose_error(room, state, BeamAxis.LASER),
     )
+    T_room_source = T_room_laser @ tool_source_transform(state.arm)
     T_target_source: FloatArray = invert_transform(T_room_target) @ T_room_source
     return T_target_source
 

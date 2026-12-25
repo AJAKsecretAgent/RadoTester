@@ -40,6 +40,39 @@ def frozen_array(values: Any, shape: tuple[int, ...], name: str) -> FloatArray:
     return array
 
 
+def frozen_transform(values: Any, name: str) -> FloatArray:
+    """Return a read-only float copy of ``values``, checked to be a rigid transform.
+
+    A rigid transform has shape (4, 4), a rotation whose columns are unit
+    vectors at right angles with determinant +1, and the last row
+    (0, 0, 0, 1). ``name`` identifies the transform in the error raised.
+
+    Raises
+    ------
+    ValueError
+        If the shape is not (4, 4), a value is NaN or infinite, the rotation
+        is scaled, sheared or mirrored, or the last row is another one.
+    """
+    transform = frozen_array(values, (4, 4), name)
+    rotation = transform[:3, :3]
+    identity = np.eye(4)
+    if not np.allclose(rotation @ rotation.T, identity[:3, :3]):
+        raise ValueError(
+            f"{name}: the rotation is not orthonormal, so this is not a rigid transform"
+        )
+    if np.linalg.det(rotation) < 0.0:
+        raise ValueError(
+            f"{name}: the rotation has determinant -1, so it mirrors and is "
+            "not a rigid transform"
+        )
+    if not np.array_equal(transform[3], identity[3]):
+        raise ValueError(
+            f"{name}: the last row of a rigid transform is (0, 0, 0, 1), got "
+            f"{transform[3].tolist()}"
+        )
+    return transform
+
+
 def freeze_fields(instance: object, shapes: Mapping[str, tuple[int, ...]]) -> None:
     """Replace array attributes of a frozen dataclass by read-only checked copies.
 

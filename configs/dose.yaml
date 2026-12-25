@@ -16,10 +16,10 @@
 #
 # The model is a simplified one built for this project: each beam is a
 # diverging cone with a rounded edge, weakened by the inverse square of the
-# distance from its source and by one exponential in the depth below the
-# phantom surface. Dose build-up near the surface, scatter and the change of
-# the beam profile with depth are not modelled, and the numbers below
-# describe no particular machine.
+# distance from its source along the beam axis and by one exponential in the
+# depth below the phantom surface. Dose build-up near the surface, scatter
+# and the change of the beam profile with depth are not modelled, and the
+# numbers below describe no particular machine.
 
 beam:
   # Diameter of the field at the reference distance: the width of the beam
@@ -32,7 +32,7 @@ beam:
   # Source of the definition (the nominal size is the 50 % width at a
   # source-to-detector distance of 80 cm): Sharma SC, Ott JT, Williams JB,
   # Dickow D (2007), "Commissioning and acceptance testing of a CyberKnife
-  # linear accelerator", J Appl Clin Med Phys 8(3):2473,
+  # linear accelerator", J Appl Clin Med Phys 8(3):119-125,
   # doi:10.1120/jacmp.v8i3.2473.
   field_diameter_mm: 30.0
 
@@ -60,9 +60,10 @@ beam:
   # ratios of the 30 mm collimator at depths of 10 cm and 30 cm in Table 1 of
   # Sharma SC, Ott JT, Williams JB, Dickow D (2007), "Commissioning and
   # acceptance testing of a CyberKnife linear accelerator", J Appl Clin Med
-  # Phys 8(3):2473, doi:10.1120/jacmp.v8i3.2473. The same fit to the 60 mm and
-  # 5 mm columns of that table gives 0.0046 and 0.0050 per mm. Those ratios
-  # exclude the inverse-square fall-off, which the model applies separately.
+  # Phys 8(3):119-125, doi:10.1120/jacmp.v8i3.2473. The same fit to the 60 mm
+  # and 5 mm columns of that table gives 0.0046 and 0.0050 per mm. Those
+  # ratios exclude the inverse-square fall-off, which the model applies
+  # separately.
   # They are normalised at 1.5 cm, the nominal depth of maximum dose; the
   # build-up at shallower depths is not modelled, so the dose in the first
   # 15 mm below the surface is overstated.
@@ -70,15 +71,26 @@ beam:
   attenuation_per_mm: 0.0047
 
 metric:
-  # The centre of a dose distribution on a film is the centroid of the region
-  # above this fraction of the film's maximum.
-  # Source: a centroid method with a 70 % threshold on two orthogonal films.
-  # Antypas C, Pantelis E (2008), "Performance evaluation of a CyberKnife G4
-  # image-guided robotic stereotactic radiosurgery system", Phys Med Biol
-  # 53(17):4697-4718, doi:10.1088/0031-9155/53/17/016; and Wang L, Descovich
-  # M, Wilcox EE, Yang J, Cohen AB, et al. (2025; online 2024), "AAPM task
-  # group report 135.B: Quality assurance for robotic radiosurgery", Med Phys
-  # 52(1):45-76, doi:10.1002/mp.17478 ("70% isodose line is often used").
+  # The centre of a dose distribution on a film is the centroid of the dose in
+  # excess of this fraction of the film's maximum: every pixel above the
+  # threshold counts with the dose by which it exceeds the threshold. The
+  # end-to-end offset is taken from the planned dose's own centroid, found
+  # the same way, which in this model lies about 0.96 mm anterior of the
+  # target centre (the beams come from the anterior side only and are
+  # attenuated on their way in).
+  # Source of the level: a centroid method with a 70 % threshold on two
+  # orthogonal films. Antypas C, Pantelis E (2008), "Performance evaluation
+  # of a CyberKnife G4 image-guided robotic stereotactic radiosurgery
+  # system", Phys Med Biol 53(17):4697-4718,
+  # doi:10.1088/0031-9155/53/17/016; and Wang L, Descovich M, Wilcox EE,
+  # Yang J, Cohen AB, et al. (2025; online 2024), "AAPM task group report
+  # 135.B: Quality assurance for robotic radiosurgery", Med Phys 52(1):45-76,
+  # doi:10.1002/mp.17478 ("70% isodose line is often used").
+  # Project choices, not from the sources: the weighting by the excess and
+  # the planned centroid as the reference. The cited method thresholds the
+  # film and measures the offset from the geometric centre of the target; by
+  # that definition an error-free delivery of this plan would already read
+  # about 0.96 mm.
   isodose_level: 0.70
 
   # Blur metric: the distance between these two levels of a film, upper
@@ -88,12 +100,33 @@ metric:
   # The 20 % level of a many-beam isocentric dose lies about 25 mm from the
   # centre, in the tail where the beams fan apart, so a width that reaches
   # down to it is mostly geometry; the 50 % level lies on the dose edge.
-  # Measured on the films of the 140-beam plan for a registration noise of
-  # 0, 0.5, 1.0 and 1.5 mm per axis, mean of four seeds: the 80-50 % width
-  # is 2.82, 2.90, 3.08 and 3.34 mm, a rise of 18 % with 0.05 mm of scatter
-  # across the seeds at 1.5 mm; the 80-20 % width is 10.51, 10.58, 10.74 and
-  # 10.96 mm, a rise of 4 % with 0.13 mm of scatter.
+  # Measured on the analysis films (1 mm pixels) of the 140-beam plan, read
+  # as profile_step_px below states, for a registration noise of 0, 0.5, 1.0
+  # and 1.5 mm per axis and no other error: the mean of twelve deliveries
+  # whose noise is drawn from numpy's default generator seeded 0 to 11. The
+  # 80-50 % width is 2.773, 2.842, 3.037 and 3.323 mm: a rise of 0.55 mm
+  # against 0.05 mm of scatter (standard deviation across the seeds at
+  # 1.5 mm). The 80-20 % width is 10.466, 10.512, 10.679 and 10.961 mm: a
+  # rise of 0.50 mm against 0.16 mm of scatter.
   penumbra_levels: [0.80, 0.50]
+
+  # Distance, in pixels of a film, between the samples of the dose profiles
+  # on which the two levels above are located. The profiles run from the
+  # dose centre along the film axes and are read from a cubic spline through
+  # the pixel values.
+  # Source: project choice, made on measurements with this model so that the
+  # blur does not depend on where the dose centre falls inside a 1 mm pixel.
+  # Under 40 rigid shifts of the dose of random direction and up to 2 mm
+  # (registration biases, no other error) the 80-50 % width on the analysis
+  # films changes by at most 0.011 to 0.014 mm, depending on the set of
+  # shifts drawn, as it does when the dose is evaluated directly along the
+  # same lines every 0.02 mm, and by at most 0.003 mm for the shifts under
+  # 1 mm. Read once per pixel with straight lines between
+  # pixels, the same shifts changed it by up to 0.062 mm, nearly the 0.069 mm
+  # that a registration noise of 0.5 mm per axis adds. The planned width is
+  # 2.7725 mm at this step and 2.7722 mm at a fifth of it; the directly
+  # evaluated dose gives 2.7716 mm.
+  profile_step_px: 0.1
 
 target:
   # Radius of the ball target at the target centre.
