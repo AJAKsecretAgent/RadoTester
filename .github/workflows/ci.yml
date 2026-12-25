@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # Offscreen rendering through Mesa's software EGL. Linux only: MuJoCo
+      # rejects this value on macOS, so it is set here and not in the Makefile.
+      MUJOCO_GL: egl
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v7
+      # setup-uv publishes full version tags only (no floating major tag).
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: ${{ matrix.python-version }}
+          enable-cache: true
+      - name: Install Mesa EGL for offscreen rendering
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libegl1 libegl-mesa0 libgl1-mesa-dri libgl1 libopengl0
+      - name: Install dependencies
+        run: uv sync --locked
+      - name: Lint
+        run: make lint
+      - name: Type check
+        run: make typecheck
+      - name: Test
+        run: make test
+      # Fails if offscreen rendering does not work, which the tests only skip.
+      - name: Regenerate figures
+        run: make figures

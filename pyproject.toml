@@ -1,0 +1,87 @@
+[project]
+name = "radotester"
+version = "0.1.0"
+description = "Virtual QA for robotic radiosurgery: targeting-chain simulator, QA coverage analysis and fault diagnosis. Not clinical software."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Ajay Vinjamuri" }]
+requires-python = ">=3.11"
+dependencies = [
+    "matplotlib>=3.11.2",
+    "mujoco>=4.2.0",
+    "numpy>=2.4.6",
+    "pydantic>=2.14.4",
+    "pyyaml>=6.0.5",
+    "salib>=1.6.0",
+    "scipy>=1.17.1",
+    "streamlit>=1.69.0",
+]
+
+[dependency-groups]
+dev = [
+    "hypothesis>=6.177.3",
+    "mypy>=2.5.0",
+    "pytest>=9.2.0",
+    "ruff>=0.17.8",
+    "scipy-stubs>=1.17.1.5",
+    "types-pyyaml>=6.0.12.20261223",
+]
+
+# uv's own build backend: needed so the src/ layout package installs into the
+# uv environment. Build-time only; it adds no runtime or dev dependency.
+[build-system]
+requires = ["uv_build>=0.14.0,<0.15"]
+build-backend = "uv_build"
+
+[tool.ruff]
+target-version = "py311"
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle errors
+    "W",    # pycodestyle warnings
+    "F",    # pyflakes
+    "I",    # import sorting
+    "N",    # naming
+    "D",    # docstrings
+    "UP",   # modern syntax
+    "B",    # bugbear
+    "A",    # builtin shadowing
+    "C4",   # comprehensions
+    "SIM",  # simplifications
+    "PT",   # pytest style
+    "RET",  # return consistency
+    "ARG",  # unused arguments
+    "ERA",  # commented-out code
+    "PL",   # pylint, including magic-value comparisons
+    "NPY",  # numpy, including legacy global random state
+    "PTH",  # pathlib
+    "TID",  # tidy imports
+    "RUF",  # ruff-specific
+]
+
+[tool.ruff.lint.pydocstyle]
+convention = "numpy"
+
+[tool.ruff.lint.pep8-naming]
+# Transforms are named T_a_b (pose of b in a) throughout the project.
+extend-ignore-names = ["T_*_*"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D103", "PLR2004"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+files = ["src"]
+
+# MuJoCo ships neither type stubs nor a py.typed marker.
+[[tool.mypy.overrides]]
+module = ["mujoco", "mujoco.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--import-mode=importlib", "--strict-markers", "--strict-config", "-ra"]
+xfail_strict = true

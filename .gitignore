@@ -1,0 +1,28 @@
+# Build brief: kept out of version control by project rule.
+PROPOSAL.md
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Environments
+.venv/
+
+# Tool caches
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.hypothesis/
+.coverage
+htmlcov/
+
+# OS and editor
+.DS_Store
+.idea/
+.vscode/
+
+# Local API credential for the optional LLM assistant. Never commit.
+token.txt

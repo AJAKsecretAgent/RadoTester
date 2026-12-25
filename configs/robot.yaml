@@ -1,0 +1,69 @@
+# Generic 6R industrial arm carrying a compact linac.
+#
+# Source for every length, angle and limit in this file: illustrative values
+# chosen for this project so that the default node set is reachable. They
+# describe no vendor's machine and were not measured on any real arm.
+# TODO(verify): replace with measured geometry if a real arm is ever modelled.
+#
+# Convention: modified Denavit-Hartenberg. The pose of link frame i in link
+# frame i-1 is Rx(alpha) Tx(a) Rz(theta) Tz(d); alpha and a belong to link i-1,
+# theta and d to joint i. Lengths in mm, angles in degrees, except the solver
+# tolerances under "ik", which are in radians as their names state.
+
+convention: modified_dh
+
+joints:
+  # 1: base rotation about the vertical
+  - {alpha_deg: 0, a_mm: 0, d_mm: 650, theta_offset_deg: 0, lower_deg: -180, upper_deg: 180}
+  # 2: shoulder; the offset makes the upper arm vertical at zero
+  - {alpha_deg: -90, a_mm: 300, d_mm: 0, theta_offset_deg: -90, lower_deg: -60, upper_deg: 140}
+  # 3: elbow
+  - {alpha_deg: 0, a_mm: 1150, d_mm: 0, theta_offset_deg: 0, lower_deg: -210, upper_deg: 65}
+  # 4: forearm roll
+  - {alpha_deg: -90, a_mm: 100, d_mm: 1200, theta_offset_deg: 0, lower_deg: -180, upper_deg: 180}
+  # 5: wrist bend
+  - {alpha_deg: 90, a_mm: 0, d_mm: 0, theta_offset_deg: 0, lower_deg: -120, upper_deg: 120}
+  # 6: flange roll
+  - {alpha_deg: -90, a_mm: 0, d_mm: 250, theta_offset_deg: 0, lower_deg: -180, upper_deg: 180}
+
+# Pose of the arm base in the room frame (T_room_base). The room origin is the
+# target, +z is up and +y points to the head end of the couch. The base stands
+# on the floor beyond the head end, facing the target, close enough that no
+# default node needs the arm at full extension.
+base:
+  translation_mm: [0, 1400, -1000]
+  rotation_vector_deg: [0, 0, -90]
+
+# Pose of the tool frame in the flange frame (T_flange_tool). The tool origin
+# is the radiation source and tool +z is the beam axis; the linac is mounted
+# crosswise, so the beam leaves perpendicular to the flange axis.
+tool:
+  translation_mm: [250, 0, 300]
+  rotation_vector_deg: [0, 90, 0]
+
+# Numerical inverse kinematics. Source: solver settings chosen for this
+# project; tolerances sit well below any modelled error (micrometre level).
+ik:
+  position_tolerance_mm: 1.0e-6
+  rotation_tolerance_rad: 1.0e-9
+  # One radian of orientation error is weighted like this many mm of position
+  # error; set to the default source-to-target distance.
+  rotation_weight_mm_per_rad: 800.0
+  step_tolerance: 1.0e-14
+  max_evaluations: 200
+  # Starting postures tried in order; a node keeps the first one that leads to
+  # a posture clear of the room (nodes.yaml: posture_clearance_mm). The first
+  # five are elbow-up poses with the wrist bent either way, then with the
+  # forearm rolled. The last starts on the other side of the straight arm:
+  # the upper arm leans back and the forearm is folded forward over the couch,
+  # which holds the elbow high above the couch and the phantom. It is there
+  # for the ten default nodes at which none of the first five leads to a
+  # posture clear of the room: each of the ten is planned from it, and every
+  # other node keeps the posture it has without it (the tests check both).
+  seeds_deg:
+    - [0, 20, -100, 0, 60, 0]
+    - [0, 20, -100, 0, -60, 0]
+    - [0, 0, -90, 90, 60, 0]
+    - [0, 0, -90, -90, 60, 0]
+    - [0, 40, -120, 180, 60, 0]
+    - [0, -20, -60, 90, -60, -90]

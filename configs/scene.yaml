@@ -1,0 +1,199 @@
+# The 3D scene: the outlines of its solids, and the appearance of the hero
+# image rendered from it.
+#
+# Source for every value in this file unless a block says otherwise: choices
+# made for this project's figures. Two kinds of value are held here.
+#
+# The outlines of the solids (the sizes under arm, linac, couch, phantom and
+# imagers, and min_rod_length_mm, below which a link leg, a linac mount or the
+# phantom support is not built at all) do more than draw the scene: node
+# planning measures the gap between the moving arm and the room on these same
+# shapes, so they also decide which arm postures are accepted for a node
+# (nodes.yaml: posture_clearance_mm). The floor counts as a solid too, as the
+# whole plane at the height of the arm base, whatever the size of the patch
+# drawn.
+#
+# Everything else (colours, image, camera, lighting, the drawn floor patch and
+# its grid, node markers, beams, the central rays of the imagers, the target
+# marker inside the phantom, posed_node) affects only how the scene is drawn;
+# no computed result depends on it.
+#
+# The kinematics of the arm, the node set, the couch top height, and the
+# imager poses and detector sizes are read from robot.yaml, nodes.yaml and
+# imaging.yaml. The phantom is centred on the planned target, which is the
+# origin of the room frame.
+#
+# Positions are in the room frame (origin at the target, +z up, +y toward the
+# head end of the couch). Lengths in mm, angles in degrees, colours as red,
+# green, blue, opacity between 0 and 1. A shape with opacity below 1 casts no
+# shadow.
+
+# Rendered image. antialias_samples is the multisampling count per pixel and
+# shadow_map_px the side of the shadow map.
+image:
+  width_px: 1600
+  height_px: 1000
+  antialias_samples: 8
+  shadow_map_px: 4096
+
+# Viewpoint: on the +x side of the couch, a little toward its foot end and
+# above the arm, so that the arm is seen nearly side-on. From there the X-ray
+# source on the viewer's side stands clear above the elbow, and the detector
+# on the far side shows under the couch top, between the pedestal and the head
+# end. The camera looks at a point near the target, and the field of view is
+# just wide enough for the floor patch below and both X-ray sources above.
+camera:
+  position_mm: [10090, -3480, 2700]
+  target_mm: [60, 170, 40]
+  fov_y_deg: 20.6
+
+# White page-like background. Each light is distant (parallel rays) and shines
+# from position_mm toward target_mm; only what lies beyond its position can
+# cast a shadow. The key light stands above the whole scene and shines straight
+# down, so every shadow is the footprint of the object above it. A fill light
+# from the +x side shades the upright faces, and camera_light adds a little
+# light from the viewpoint.
+lighting:
+  background_rgb: [1.0, 1.0, 1.0]
+  ambient: 0.48
+  camera_light: 0.08
+  lights:
+    - position_mm: [0, 0, 4000]
+      target_mm: [0, 0, 0]
+      intensity: 0.32
+      cast_shadow: true
+    - position_mm: [4000, 1000, 1500]
+      target_mm: [0, 0, 0]
+      intensity: 0.28
+      cast_shadow: false
+
+# Floor patch drawn at the height of the arm base, with a reference grid of
+# squares of side grid_spacing_mm. The squares are laid from the patch edge;
+# with this centre and size the grid lines fall on whole multiples of the
+# spacing in x and y, so one line runs under the target along each axis. The
+# patch reaches past both detector panels in x, and from the foot of the couch
+# to behind the arm base in y.
+# grid_texture_px is the pixel side of one grid square in the floor texture.
+floor:
+  centre_xy_mm: [0, 0]
+  half_size_xy_mm: [1500, 2000]
+  grid_spacing_mm: 500.0
+  grid_texture_px: 512
+  rgb: [0.84, 0.86, 0.88]
+  grid_rgb: [0.64, 0.67, 0.72]
+
+# Arm drawn as rods between successive frame origins with a cylinder on each
+# joint axis; one entry per joint, base first, tapering toward the wrist. The
+# base link is a flat-ended column standing on the floor; the others have
+# rounded ends. Every part but the base column, which does not move, is
+# checked for clearance from the room.
+# Source: illustrative thicknesses; the arm describes no vendor's machine.
+# TODO(verify): replace if the outline of a real arm is ever modelled.
+arm:
+  link_radius_mm: [190, 130, 110, 90, 70, 60]
+  joint_radius_mm: [210, 160, 135, 100, 85, 75]
+  joint_half_length_mm: [90, 170, 145, 110, 95, 40]
+  link_rgba: [0.92, 0.93, 0.94, 1.0]
+  joint_rgba: [0.25, 0.28, 0.33, 1.0]
+
+# Linac head drawn on the tool frame: a housing behind the source and a
+# collimator in front of it.
+# Source: illustrative outline, not the dimensions of any real linac.
+# TODO(verify): replace if a real treatment head is ever modelled.
+linac:
+  housing_length_mm: 520.0
+  housing_width_mm: 260.0
+  collimator_length_mm: 240.0
+  collimator_radius_mm: 70.0
+  mount_radius_mm: 80.0
+  housing_rgba: [0.72, 0.80, 0.90, 1.0]
+  collimator_rgba: [0.25, 0.28, 0.33, 1.0]
+
+# Couch top and pedestal. head_end_y_mm is where the couch top ends on the
+# head side; the top surface height comes from nodes.yaml.
+# Source: illustrative outline, not measured on any couch.
+# TODO(verify): couch dimensions for a real treatment room.
+couch:
+  length_mm: 2100.0
+  width_mm: 520.0
+  thickness_mm: 70.0
+  head_end_y_mm: 250.0
+  pedestal_length_mm: 900.0
+  pedestal_width_mm: 380.0
+  pedestal_centre_y_mm: -1000.0
+  top_rgba: [0.20, 0.23, 0.28, 1.0]
+  pedestal_rgba: [0.62, 0.65, 0.70, 1.0]
+
+# Head-sized phantom around the target, with a marker at the target itself.
+# The phantom rests on a support that stands on the couch top and ends at the
+# underside of the phantom. The phantom is given a tint that no other shape of
+# the scene has and is mostly opaque, so that it reads as an object in the
+# hero image at the size the image is shown; the tests look for that tint
+# where the phantom is drawn. The beams on the viewer's side are drawn over
+# it, and it is their convergence that marks the target in the picture: the
+# marker inside shows at most faintly through the phantom.
+# Source: illustrative size, not the dimensions of any commercial phantom.
+# TODO(verify): phantom dimensions if a specific phantom is ever modelled.
+phantom:
+  radius_mm: 100.0
+  support_radius_mm: 45.0
+  target_radius_mm: 40.0
+  rgba: [0.47, 0.31, 0.78, 0.78]
+  support_rgba: [0.62, 0.65, 0.70, 1.0]
+  target_rgba: [0.85, 0.10, 0.10, 1.0]
+
+# X-ray imagers. Where each source and detector stands, and the width and
+# height of each detector panel, come from imaging.yaml; only the values below
+# are chosen here. The source housing is a box centred on the X-ray source,
+# sized along the camera x, y and z axes (z is the central ray). The detector
+# panel is given a thickness, half of it either side of the detector plane. A
+# thin translucent line marks each central ray from the face of the source
+# housing it leaves through to the detector; no part of it is drawn inside the
+# housing, so both imagers look alike from any viewpoint.
+# The housings are just short of opaque so that they cast no shadow: they hang
+# high above the floor, where a shadow would lie far from them in the picture
+# and partly off the floor patch.
+# Source: illustrative outline, not the dimensions of any real X-ray tube
+# housing or flat-panel detector.
+# TODO(verify): replace if real imaging hardware is ever modelled.
+imagers:
+  source_housing_size_mm: [220, 220, 320]
+  detector_thickness_mm: 16.0
+  central_ray_radius_mm: 5.0
+  source_housing_rgba: [0.16, 0.50, 0.47, 0.98]
+  detector_rgba: [0.10, 0.36, 0.34, 1.0]
+  central_ray_rgba: [0.10, 0.62, 0.56, 0.45]
+
+# Marker at the source position of every node, just short of opaque so that
+# the markers add no shadows to the floor.
+nodes:
+  marker_radius_mm: 16.0
+  marker_rgba: [0.10, 0.36, 0.62, 0.95]
+
+# One thin beam per node from source to aim point; the beam of the node the
+# arm is posed at is drawn thicker and in a contrasting colour.
+beams:
+  radius_mm: 3.0
+  rgba: [0.95, 0.55, 0.05, 0.38]
+  active_radius_mm: 13.0
+  active_rgba: [0.90, 0.12, 0.10, 0.95]
+
+# Shortest rod that is built. A link leg, a linac mount, a phantom support or
+# a central ray shorter than this is left out: it is not drawn, and the first
+# three, which are solids, are then not checked for clearance either.
+# Source: MuJoCo 4.2.0 refuses to compile a rod whose ends are closer than
+# 1e-7 m (1e-4 mm, found by bisection); this is ten times that limit.
+min_rod_length_mm: 1.0e-3
+
+# Index of the node (in node set order) that the hero image shows: the arm is
+# posed by the joint solution of this node and the beam of this node is the
+# one highlighted. Nothing else reads it; in particular the solids that node
+# planning checks do not depend on it. It must be a node the arm can reach
+# with a posture clear of the room. Chosen because the planned posture has the
+# elbow up and the arm close to the plane seen side-on from the viewpoint
+# above, so the column, upper arm and forearm all show at length; the linac is
+# on the viewer's side with its beam in clear view down to the target; and the
+# arm, which like every planned posture keeps the clearance of nodes.yaml from
+# the solids of the room, also crosses no central ray of an imager (the tests
+# check both). The linac hides the wrist end of the forearm.
+posed_node: 30

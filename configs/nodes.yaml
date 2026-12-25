@@ -1,0 +1,41 @@
+# Beam node set: source positions on a partial sphere around the target.
+# Positions are in the room frame (origin at the target, +z up, +y toward the
+# head end of the couch). Lengths in mm, angles in degrees.
+#
+# The planned target centre is not a setting: it is the origin of the room
+# frame (docs/frames.md), and every source below is placed about that point.
+
+# Distance from the radiation source to the target.
+# Source: project default for robotic radiosurgery.
+# TODO(verify): confirm the nominal value against AAPM TG 135.B.
+source_to_target_mm: 800.0
+
+# Candidate source positions spread evenly over the full sphere before the
+# exclusions below. Source: chosen for this project so that more than 100
+# nodes remain.
+candidate_count: 320
+
+# Sources lower than the couch top plus a clearance are excluded.
+# Source: illustrative placeholders, not measured on any couch.
+# TODO(verify): couch top height below the target and linac head clearance.
+couch:
+  top_z_mm: -150.0
+  clearance_mm: 200.0
+
+# Half angle of the keep-out cone about each X-ray imager's line of sight
+# through the target. A source within this angle of either end of a line (the
+# X-ray source side or the detector side) would block that imager. The lines
+# themselves are not repeated here: they run from the target to the X-ray
+# sources of imaging.yaml.
+# Source: illustrative placeholder, not taken from any imaging geometry.
+# TODO(verify): blocked half angle for a real imaging geometry.
+imager_keep_out_half_angle_deg: 15.0
+
+# Smallest gap kept between the moving arm (links, joint housings, linac) and
+# the solids of the room (floor, couch, phantom, imagers) by every planned
+# posture. A posture that comes closer is not used for its node. The outlines
+# of those solids are in scene.yaml.
+# Source: illustrative placeholder, not a clearance taken from any standard or
+# measured in any treatment room.
+# TODO(verify): safety clearance for a real installation.
+posture_clearance_mm: 50.0

@@ -1,0 +1,48 @@
+# Figures drawn by scripts/make_figures.py: what each one sweeps and how large
+# it is. Nothing here is a property of the machine. Lengths in mm, detector
+# coordinates in px; angles in the unit named by the field (mrad for the small
+# tilts swept here).
+
+# Target position error against imaging errors: three sweeps of the imaging
+# error model, each with every other error at zero and the target at its
+# planned pose.
+#
+# The tilt and the shift are each swept twice: with one camera moved, the
+# first of imaging.yaml, the other left in place; and with both cameras moved
+# the same way. "Both cameras moved the same way" means that each camera is
+# given the same rotation vector, or the same displacement, in the room frame,
+# a tilted camera turning about its own X-ray source. The detector noise is
+# independent on every detector coordinate of every fiducial image in each
+# camera, and is neither case.
+#
+# Source for every magnitude below: illustrative sweep ranges chosen for this
+# figure so that the resulting target position error runs from well under a
+# millimetre to a few millimetres. They are not tolerances, and they are not
+# taken from any standard or measured on any system.
+# TODO(verify): anchor the ranges to documented imaging tolerances if such
+# values are ever held in configs/.
+localization:
+  # Noise trials behind each point of the detector-noise curve. With 500
+  # trials the root-mean-square error is known to about 2 %.
+  # Source: chosen for this figure; a larger count only smooths the estimate.
+  trial_count: 500
+
+  # Standard deviation of the noise on each detector coordinate of each
+  # fiducial image.
+  pixel_noise_px: [0.0, 1.0, 2.0, 3.0, 4.0]
+
+  # Tilt of a camera about its own X-ray source, about this room axis. Room y
+  # is perpendicular to both central rays, so the tilt swings a central ray
+  # within the plane that holds both.
+  tilt_axis: y
+  camera_tilt_mrad: [0.0, 0.25, 0.5, 0.75, 1.0]
+
+  # Shift of a camera along this room axis. Room x is the lateral direction,
+  # in the plane of the two central rays.
+  shift_axis: x
+  camera_shift_mm: [0.0, 0.5, 1.0, 1.5, 2.0]
+
+  # Width and height of the image. It is drawn at 200 px per inch and shown at
+  # about half this width on the project page.
+  # Source: layout choice made for this project's figures.
+  size_px: [1800, 760]

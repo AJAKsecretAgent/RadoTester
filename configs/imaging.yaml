@@ -1,0 +1,49 @@
+# Stereo X-ray imaging: two pinhole cameras and the fiducials they localise.
+# Positions are in the room frame (origin at the planned target, +z up, +y
+# toward the head end of the couch). Lengths in mm, angles in degrees, detector
+# coordinates in px.
+#
+# Camera frame: origin at the X-ray source (the pinhole), +z along the central
+# ray from the source toward the detector, +x along detector columns (u), +y
+# along detector rows (v). "pose" is the pose of that frame in the room frame
+# (T_room_camera). Detector coordinates are continuous with pixel centres at
+# integer values, so the centre of a detector of N pixels is at (N - 1) / 2.
+#
+# Source for every camera value below (poses, distances, pixel pitch, detector
+# size, principal point): an illustrative generic stereo geometry chosen for
+# this project. Each source sits at ceiling height to one side of the target
+# and looks down at the room origin at 45 degrees from the vertical in the
+# lateral (x-z) plane; each detector lies near the floor on the far side of the
+# target, clear of the floor at z = -1000 mm. Detector u lies in the x-z plane
+# and v runs along room +y. The values describe no vendor's system and were not
+# measured on any installation.
+# TODO(verify): replace with a documented imaging geometry if one is modelled.
+cameras:
+  # Camera A: source on the +x side.
+  - pose:
+      translation_mm: [1500, 0, 1500]
+      rotation_vector_deg: [0, -135, 0]
+    source_to_detector_mm: 3300.0
+    pixel_pitch_mm: 0.4
+    principal_point_px: [511.5, 511.5]
+    detector_size_px: [1024, 1024]
+  # Camera B: source on the -x side.
+  - pose:
+      translation_mm: [-1500, 0, 1500]
+      rotation_vector_deg: [0, 135, 0]
+    source_to_detector_mm: 3300.0
+    pixel_pitch_mm: 0.4
+    principal_point_px: [511.5, 511.5]
+    detector_size_px: [1024, 1024]
+
+# Fiducial positions in the target frame, which is fixed in the phantom with
+# its origin at the planned target centre: four points that do not lie in one
+# plane, each within 30 mm of the target.
+# Source: illustrative layout chosen for this project, not the marker
+# arrangement of any real phantom.
+# TODO(verify): replace with the fiducial layout of a real phantom.
+fiducials_mm:
+  - [20, 5, -10]
+  - [-12, 18, -8]
+  - [-8, -22, -6]
+  - [3, -2, 20]
