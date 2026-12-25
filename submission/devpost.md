@@ -104,9 +104,9 @@ The explorer is a static web page in `docs/explorer/` that needs no install. It 
 
 Every case in the first view is the same example machine with one fault at one size, so it shows single cases; the view "What the tests catch" says how often a result occurs over many machines. The classifier answers in the explorer come from the full model that the model card evaluates, while the dashboard trains a smaller one, so the two can answer differently for the same machine.
 
-The page adds no result of its own: it formats and draws what its data files hold. That data is written by one deterministic command, `make explorer-data`, from the configuration files and a seed, and `make explorer` serves the page on this computer at http://127.0.0.1:8765/. Where a hosted copy has been shared for the judges, its address is on the next line and in the demo-link field of the form.
+The page adds no result of its own: it formats and draws what its data files hold. That data is written by one deterministic command, `make explorer-data`, from the configuration files and a seed, and `make explorer` serves the page on this computer at http://127.0.0.1:8765/. The hosted copy for the judges, which is also the demo link of the form:
 
-<!-- EXPLORER_LINK -->
+**Live explorer:** https://ajaksecretagent.github.io/RadoTester/explorer/ (project page: https://ajaksecretagent.github.io/RadoTester/)
 
 ## AI implementation
 

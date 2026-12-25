@@ -6,9 +6,7 @@ An open-source Python simulator of a generic robotic radiosurgery machine, its f
 
 [Whitepaper](docs/whitepaper.md) · [Model card](docs/model_card.md) · [Devpost text](submission/devpost.md) · Explorer locally: `make explorer`
 
-Where a hosted copy of the explorer has been shared, its address is on the next line.
-
-<!-- EXPLORER_LINK -->
+**Live explorer:** [https://ajaksecretagent.github.io/RadoTester/explorer/](https://ajaksecretagent.github.io/RadoTester/explorer/) · **Project page:** [https://ajaksecretagent.github.io/RadoTester/](https://ajaksecretagent.github.io/RadoTester/)
 
 <p align="center">
   <img src="docs/explorer/screens/stage.gif" width="100%" alt="Animated explorer stage with the joint 1 angle sensor reading wrong by 1 mrad: a Fail badge, 1.57 mm off plan against a 0.95 mm limit, 3 of 5 tests catch it, the classifier names the right fault. A schematic six-joint arm sweeps the radiation source over the beam positions, the planned beam dashed and the delivered beam solid, the broken joint ringed, and the five routine tests along the bottom marked Pass or Fail">
