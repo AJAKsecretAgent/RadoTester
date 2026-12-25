@@ -142,9 +142,9 @@ def within_training(classifier: SurveyClassifier, chosen: Summary) -> bool:
 def verdict(diagnosis: Diagnosis, injected_key: str) -> Verdict:
     """Return how ``diagnosis`` compares with the injected class ``injected_key``.
 
-    An answer that names another class of the group of the injected one, which
-    the survey cannot tell apart, is ``SAME_GROUP``; a classifier that
-    abstains gives ``NO_ANSWER``.
+    An answer that names another class of the group of the injected one, the
+    classes that the classifier confuses with it, is ``SAME_GROUP``; a
+    classifier that abstains gives ``NO_ANSWER``.
     """
     if diagnosis.abstains:
         return Verdict.NO_ANSWER
@@ -168,8 +168,10 @@ def diagnosis_summary(
     Keys: ``about`` (what the classifier is), ``abstains`` and the
     ``answer_threshold`` on ``group_probability`` below which it does,
     ``ranked`` (the ``RANKED_COUNT`` most probable classes, each with its
-    probability), ``indistinguishable`` (the other classes of the group of
-    the most probable one), ``injected`` (the class that the settings
+    probability), ``confused_with`` (the other classes of the group of the
+    most probable one: those that the classifier often mistakes for it, which
+    is a statement about the classifier and not about what a survey could
+    separate), ``injected`` (the class that the settings
     ``chosen`` stand for), ``verdict`` (a ``Verdict``) and
     ``within_training_range``.
     """
@@ -190,7 +192,7 @@ def diagnosis_summary(
         "abstains": diagnosis.abstains,
         "answer_threshold": float(classifier.diagnoser.threshold),
         "ranked": ranked,
-        "indistinguishable": [
+        "confused_with": [
             _named(key, technical[key])
             for key in diagnosis.group
             if key != diagnosis.keys[0]

@@ -84,8 +84,8 @@ class ModelConfig(ConfigModel):
     shipped. ``max_iter`` bounds the epochs of a fit, which stops earlier once
     ``patience`` epochs in a row have not improved the score on
     ``early_stopping_fraction`` of the training set, held out by the fit
-    itself. ``logistic_max_iter`` bounds the iterations of the linear
-    baseline. ``random_state`` seeds every fit.
+    itself. ``logistic_max_iter`` bounds the iterations of each of the two
+    logistic regression baselines. ``random_state`` seeds every fit.
     """
 
     candidates: Annotated[tuple[CandidateConfig, ...], Field(min_length=1)]
@@ -107,8 +107,8 @@ class EvaluationConfig(ConfigModel):
     """Levels and counts of the evaluation.
 
     ``confidence_level`` is that of every Wilson interval.
-    ``group_confusion_level`` is the rate above which two classes that are
-    each mistaken for the other are merged into one group.
+    ``group_confusion_level`` is the rate above which two classes that the
+    network mistakes for each other are merged into one group.
     ``abstention_target_accuracy`` is the accuracy asked of the answers given
     on the validation set. ``fraction_bin_edges`` bound the bins of fault
     size, as fractions of the largest magnitude, in increasing order.

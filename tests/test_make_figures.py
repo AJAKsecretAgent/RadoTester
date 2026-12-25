@@ -92,7 +92,8 @@ RUN_FILES = FIGURE_FILES + COVERAGE_FILES + DIAGNOSIS_FILES
 # figures that simulate thousands; fewer noise trials and fewer frames;
 # another end-to-end tolerance in mm, inside the spread of the simulated
 # offsets, so that a tolerance that is not read from the file shows; one
-# trial of each fault at its largest magnitude in the coverage analysis; and
+# paired trial, and a second one of the film-free tests, of each fault at
+# its largest magnitude in the coverage analysis; and
 # a few samples, two small networks and two node counts in the classifier
 # study, both run in the calling process.
 SMALL_TOLERANCE_MM = 0.2
@@ -115,7 +116,12 @@ SMALL_VALUES: dict[str, dict[str, dict[str, Any]]] = {
     "scene.yaml": {"animation": {"frame_count": 3}},
     "qa_tolerances.yaml": {"end_to_end": {"tolerance_mm": SMALL_TOLERANCE_MM}},
     "coverage.yaml": {
-        "run": {"trial_count": 1, "magnitude_steps": 1, "worker_count": 1}
+        "run": {
+            "paired_trial_count": 1,
+            "film_free_trial_count": 2,
+            "magnitude_steps": 1,
+            "worker_count": 1,
+        }
     },
     "diagnosis.yaml": {
         "data": {"full": SMALL_SETS, "worker_count": 1},

@@ -3,9 +3,18 @@
 Features in mm. Every model is a scikit-learn pipeline fitted on a training
 set alone: the features are standardised with the mean and the spread of the
 training set and passed to the classifier. The network is a multilayer
-perceptron; the baselines are the majority class and a multinomial logistic
-regression. Every fit is seeded, so a model is the same on one machine for
-the same data; bit-identical results across platforms are not claimed.
+perceptron. The baselines are the majority class, a multinomial logistic
+regression on the numbers of the survey, and the same regression on those
+numbers followed by their absolute values. The second regression is the
+yardstick of the network: most faults occur with either sign, so they move
+the spread of a survey and not its mean, which a model that is linear in the
+numbers cannot use and one that also reads their sizes can. Every fit is
+seeded, so a model is the same on one machine for the same data;
+bit-identical results across platforms are not claimed.
+
+The groups of a ``Diagnoser`` are the classes that its own network mistakes
+for each other on the validation set. They describe that network; they do
+not show that a survey cannot separate the classes.
 """
 
 from collections.abc import Sequence
@@ -17,7 +26,7 @@ from sklearn.dummy import DummyClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.neural_network import MLPClassifier
 from sklearn.pipeline import Pipeline, make_pipeline
-from sklearn.preprocessing import StandardScaler
+from sklearn.preprocessing import FunctionTransformer, StandardScaler
 
 from radotester.diagnose.dataset import (
     DataSet,
@@ -54,6 +63,7 @@ class ModelKind(StrEnum):
 
     NETWORK = "network"
     LOGISTIC = "logistic"
+    LOGISTIC_ABSOLUTE = "logistic_absolute"
     MAJORITY = "majority"
 
 
@@ -115,11 +125,20 @@ class FittedModel:
     class_count: int
 
 
+def with_absolute_values(features: FloatArray) -> FloatArray:
+    """Return every row followed by the absolute values of its numbers.
+
+    Shape (n, 2 * n_features) for rows of shape (n, n_features).
+    """
+    doubled: FloatArray = np.hstack([features, np.abs(features)])
+    return doubled
+
+
 def _classifier(task: FitTask, config: ModelConfig) -> object:
     """Return the unfitted classifier of ``task``."""
     if task.kind is ModelKind.MAJORITY:
         return DummyClassifier(strategy="most_frequent")
-    if task.kind is ModelKind.LOGISTIC:
+    if task.kind in (ModelKind.LOGISTIC, ModelKind.LOGISTIC_ABSOLUTE):
         return LogisticRegression(
             max_iter=config.logistic_max_iter, random_state=config.random_state
         )
@@ -134,6 +153,18 @@ def _classifier(task: FitTask, config: ModelConfig) -> object:
     )
 
 
+def _pipeline(task: FitTask, config: ModelConfig) -> Pipeline:
+    """Return the unfitted pipeline of ``task``: a scaler, then its classifier.
+
+    The regression on absolute values is given, before the scaler, every
+    number followed by its absolute value.
+    """
+    steps = [StandardScaler(), _classifier(task, config)]
+    if task.kind is ModelKind.LOGISTIC_ABSOLUTE:
+        steps.insert(0, FunctionTransformer(with_absolute_values))
+    return make_pipeline(*steps)
+
+
 def fit_model(data: TrainingData, task: FitTask) -> FittedModel:
     """Return the model of ``task`` fitted on the training set of ``data`` alone.
 
@@ -141,9 +172,18 @@ def fit_model(data: TrainingData, task: FitTask) -> FittedModel:
     classifier. A network holds out a part of those rows to decide when to
     stop; no other data enter the fit.
     """
-    pipeline = make_pipeline(StandardScaler(), _classifier(task, data.config))
+    pipeline = _pipeline(task, data.config)
     pipeline.fit(data.train.features_mm[:, task.columns], data.train.labels)
     return FittedModel(pipeline, task.columns, data.class_count)
+
+
+def iteration_count(model: FittedModel) -> int:
+    """Return the number of iterations that the fit of ``model`` ran.
+
+    For a network these are epochs; for a logistic regression, the steps of
+    its solver.
+    """
+    return int(np.max(model.pipeline[-1].n_iter_))
 
 
 def _fit_chunk(data: TrainingData, tasks: Sequence[FitTask]) -> list[FittedModel]:
@@ -184,8 +224,9 @@ class Diagnoser:
     class_keys, class_labels
         Short and plain-language name of every class, 'no fault' first.
     groups
-        Classes that the survey cannot tell apart, as found on the validation
-        set: every class in exactly one group.
+        Classes that this network mistakes for each other on the validation
+        set: every class in exactly one group. A group is a property of the
+        network, not a proof that a survey cannot separate its classes.
     threshold
         The classifier answers when the probability of the group of its most
         probable class is at least this large; chosen on the validation set.
@@ -276,7 +317,7 @@ class Diagnosis:
     probabilities
         Probability of each class in the same order; they sum to one.
     group
-        Keys of the classes that the survey cannot tell from the most
+        Keys of the classes that the classifier confuses with the most
         probable one, that class included, in class order.
     group_probability
         Summed probability of the classes of ``group``.

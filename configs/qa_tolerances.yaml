@@ -7,17 +7,20 @@
 #   Wang L, Descovich M, Wilcox EE, et al. (2025, online 2024), "AAPM task
 #   group report 135.B: Quality assurance for robotic radiosurgery", Med Phys
 #   52(1):45-76, doi:10.1002/mp.17478.
-# The values held here are those of that report. Where its predecessor agrees
-# or differs, a comment says so, with page numbers (called "the 2011 report"):
+# The values held here are those of that report. It is an addendum to the
+# report of 2011 and does not replace it. Where the 2011 report agrees or
+# differs, a comment says so, with page numbers (called "the 2011 report"):
 #   Dieterich S, Cavedon C, Chuang CF, et al. (2011), "Report of AAPM TG 135:
 #   Quality assurance for robotic radiosurgery", Med Phys 38(6):2914-2936,
 #   doi:10.1118/1.3579139.
 #
 # Every tolerance is an upper limit that the measured value must stay strictly
-# below ("<" in the tables of both reports), except the gamma passing rate,
-# which must lie strictly above its limit (">"). Where a test has a preferred
-# and an acceptable level both are held, and a test counts as passed when it
-# is within the acceptable level.
+# below ("<" in the tables of the 2025 report; the 2011 tables print it too,
+# except in the monthly laser row, which reads 0.5 mm without it), except the
+# gamma passing rate, which must lie strictly above its limit (">"). Where a
+# test has a preferred and an acceptable level both are held, and a test
+# counts as passed when it is within the acceptable level; the path
+# verification is stricter than that, as its entry states.
 #
 # The reports give the intervals as words (daily, monthly, quarterly, annual).
 # The day counts are this project's conversion: 30 days for a month, 91 for a
@@ -44,11 +47,12 @@ ball_target:
   # in the 2011 report (p. 2930, Sec. III.C.1).
   interval_days: 1
   # Below 0.95 mm from baseline: 2025 report, Table 8 (daily QA summary) and
-  # Sec. 7.1. The 2011 report differs: it words this tolerance as below 1 mm
+  # Table 3; its Sec. 7.1 prints the same value without the words from
+  # baseline. The 2011 report differs: it words this tolerance as below 1 mm
   # from baseline (table on p. 2933; text on pp. 2929-2930, where the baseline
-  # is the value "set at time of calibration"). Neither report states how the
-  # offsets of the two views are combined into one number; taking the length
-  # of the three-dimensional offset is this project's choice.
+  # is the value set at calibration). Neither report states how the offsets of
+  # the two views are combined into one number; taking the length of the
+  # three-dimensional offset is this project's choice.
   tolerance_mm: 0.95
   # This project's choice, not from a report: the real test uses two dedicated
   # beams at right angles, the model takes two nodes of the plan instead. This
@@ -72,13 +76,16 @@ ball_target:
 # measured against the plan's own dose centroid (docs/frames.md).
 end_to_end:
   # Monthly: 2025 report, Table 9 (monthly QA summary) and Sec. 7.2; the 2011
-  # report agrees ("at least monthly", p. 2930, Sec. III.C.2).
+  # report agrees: at least one intracranial and one extracranial test per
+  # month (p. 2930, Sec. III.C.2).
   interval_days: 30
   # Below 0.95 mm, absolute, for a static target: 2025 report, Table 9, and
   # Tables 3 and 4. The 2011 report agrees: "<0.95 mm" in its monthly table
   # (p. 2934), while its text says the difference "must not exceed 0.95 mm"
   # (p. 2930), which admits a value of exactly 0.95 mm. Tests with motion
-  # tracking have a looser limit in both reports and are not modelled.
+  # tracking are not modelled; their limit is below 1.5 mm in the 2011 report
+  # and, in the 2025 report, below 0.95 mm preferred and below 1.5 mm
+  # acceptable.
   tolerance_mm: 0.95
 
 # Coincidence of the alignment laser with the radiation axis.
@@ -92,16 +99,20 @@ end_to_end:
 # where the two axes cross the plane through the target centre perpendicular
 # to the nominal beam.
 laser_coincidence:
-  # Quarterly per collimator: 2025 report, Table 9 and Sec. 2.3. The 2011
-  # report differs: it has no quarterly interval; it lists a monthly check
-  # that the relative location has not changed (table on p. 2934) and a check
-  # before the annual beam measurements (p. 2919, Sec. II.B.3).
+  # Quarterly per collimator: 2025 report, Table 9 and Sec. 2.3. The check
+  # itself is done monthly, alternating through the collimators so that each
+  # is checked once a quarter; the model has one collimator and takes the
+  # interval at which that one is checked. The 2011 report differs: it has no
+  # quarterly interval; it lists a monthly check that the relative location
+  # has not changed (table on p. 2934) and a check before the annual beam
+  # measurements (p. 2919, Sec. II.B.3).
   interval_days: 91
   # Preferred below 0.5 mm, acceptable below 1.0 mm, both at 80 cm from the
   # source: 2025 report, Table 9 and Sec. 7.2. The 2011 report holds the same
-  # two numbers, but not as two tiers: better than 1 mm at 800 and 1000 mm,
-  # and better than 0.5 mm for machines with a newer laser mount (p. 2919,
-  # Sec. II.B.3), and 0.5 mm in its monthly table (p. 2934).
+  # two numbers, but not as two tiers: it asks for better than 1 mm at 800 and
+  # 1000 mm and notes that better than 0.5 mm is possible on machines
+  # delivered after June 2008 (p. 2919, Sec. II.B.3), and it prints 0.5 mm in
+  # its monthly table (p. 2934).
   preferred_mm: 0.5
   acceptable_mm: 1.0
   # This project's choice: index of the node of the plan at which the model
@@ -119,13 +130,28 @@ laser_coincidence:
 path_verification:
   # Annual: 2025 report, Table 10 (annual QA summary). The 2011 report lists
   # it in its annual table (p. 2934), while its text says the test is
-  # "typically performed at acceptance testing" and after a failed monthly
-  # check (p. 2929).
+  # typically done at acceptance and after a failed monthly check (p. 2929).
   interval_days: 365
-  # Each node below 0.5 mm: 2025 report, Table 10; the same in the 2011
-  # report (table on p. 2934). It is part of the preferred and, in this
-  # model, of the acceptable level: a test passes only if every node is
-  # within this limit.
+  # Each node below 0.5 mm: 2025 report, Table 10, where it belongs to the
+  # preferred tier; the same limit in the 2011 report (table on p. 2934), and
+  # two practice guidelines state 0.5 mm at most per node (AAPM-RSS Medical
+  # Physics Practice Guideline 9.a, J Appl Clin Med Phys 2017;18(5):10-21,
+  # doi:10.1002/acm2.12146, and 9.b, 2025;26(4):e14624,
+  # doi:10.1002/acm2.14624). The acceptable tier of the 2025 report is the
+  # RMS below 0.5 mm alone (acceptable_rms_mm below).
+  # This project's choice, stricter than that acceptable tier: in this model
+  # a test passes only if every node is within this limit AND the RMS is
+  # within its acceptable level. The whole path-verification column of the
+  # coverage matrix rests on this choice. Measured for this project on the
+  # 500 trials of the coverage analysis (root seed 0), the fraction of trials
+  # that fail, by the model's rule against the RMS alone: thermal growth
+  # 0.956 against 0.022 at 21 K, 1.000 against 0.214 at 24 K, 1.000 against
+  # 0.712 at 27 K and 1.000 against 0.978 at 30 K; stale path calibration
+  # 0.994 against 0.628 at 0.2 and 1.000 against 0.996 at 0.4. By the RMS
+  # alone the annual test would therefore find thermal growth only at the end
+  # of its range, 30 K, and not from 21 K. Without any fault neither rule
+  # fails in 500 trials; the largest node miss there is 0.458 mm, the
+  # smallest margin to a limit among the five tests.
   node_mm: 0.5
   # Preferred: root mean square (RMS) over the nodes below 0.3 mm. 2025
   # report, Table 10; the same number in the 2011 report (p. 2934), whose

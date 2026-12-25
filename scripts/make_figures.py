@@ -182,7 +182,7 @@ def build_coverage_figures(simulator: Simulator, out_dir: Path) -> tuple[Path, .
     The coverage analysis of ``coverage.yaml`` is run once, with the root
     seed of that file: the first figure shows the smallest magnitude of each
     fault that each QA test detects, the second what each fault does to the
-    dose at the largest magnitude that no test detects.
+    dose in the occurrences that pass all five tests.
     """
     config = load_coverage_config(CONFIG_DIR / "coverage.yaml").run
     analysis = coverage_analysis(load_coverage_study(simulator, CONFIG_DIR), config)

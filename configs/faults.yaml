@@ -7,8 +7,24 @@
 # the end of the range this project sweeps. These ranges are this project's
 # choice and are NOT tolerances, specifications or measured values of any
 # machine. Each was set so that the fault, alone on an otherwise error-free
-# machine, fails at least one QA test at the end of its range, with one
-# exception that is stated at its entry.
+# machine, fails at least one QA test at the end of its range in most of the
+# ways it can occur. Not in all of them: four faults have occurrences that
+# pass every test at the end of the range, and the ranges were not widened
+# to hide this.
+# - Shift of one imager, tilt of one imager and tilt of both imagers: their
+#   effect depends on the direction drawn. A camera shifted along its own
+#   line of sight, or turned about it, changes next to nothing (measured for
+#   this project on an error-free machine without noise: the ball-target
+#   check reads 0.002 mm for a shift of 3 mm and 0.001 mm for a turn of
+#   2 mrad in that direction, against 1.5 to 3.0 mm and 2.1 to 4.2 mm in the
+#   two directions across it), so the draws near that direction pass.
+# - Registration noise: whether it is found depends on the noise of the run;
+#   see its entry.
+# In the coverage analysis (machines at the error budget of errors.yaml, 100
+# paired trials, root seed 0) the number of trials that pass all five tests
+# at the end of the range is 11 for the shift of one imager, 5 for the tilt
+# of one imager, 3 for the tilt of both imagers, 3 for registration noise and
+# 0 for each of the other thirteen faults.
 # TODO(verify): replace the ranges by documented fault sizes if a source for
 # them is found.
 #
@@ -53,7 +69,9 @@ tool_tilt:
   max_mrad: 2.0
 
 # Shift of one imager: the X-ray source of one camera, and its detector with
-# it, is displaced. The direction, and then the camera, are drawn.
+# it, is displaced. The direction, and then the camera, are drawn. One of the
+# direction-dependent faults named at the top of this file: no test fails in
+# 95 % of the draws at the end of this range.
 imager_shift_one:
   max_mm: 3.0
 
@@ -62,23 +80,25 @@ imager_shift_both:
   max_mm: 3.0
 
 # Tilt of one imager about its own X-ray source. The axis of the rotation,
-# and then the camera, are drawn.
+# and then the camera, are drawn. One of the direction-dependent faults named
+# at the top of this file.
 imager_tilt_one:
   max_mrad: 2.0
 
 # Tilt of both imagers by the same rotation vector, each about its own X-ray
-# source. The axis is drawn.
+# source. The axis is drawn. One of the direction-dependent faults named at
+# the top of this file.
 imager_tilt_both:
   max_mrad: 2.0
 
 # Degraded registration, random part: more noise on each axis of the
 # estimated target position, added in quadrature to the noise already there.
-# The exception named at the top of this file: at the end of this range the
-# two tests that read the dose (end-to-end and delivery QA) still pass,
-# because the random errors of the many beams blur the dose without moving
-# it; only the two-beam check on the ball target fails, in most runs and not
-# in all (tests/test_faults.py states the measured rates). The range is not
-# widened to hide this.
+# One of the exceptions named at the top of this file: at the end of this
+# range the two tests that read the dose (end-to-end and delivery QA) still
+# pass, because the random errors of the many beams blur the dose without
+# moving it; only the two-beam check on the ball target fails, in most runs
+# and not in all (tests/test_faults.py states the measured rates). The range
+# is not widened to hide this.
 registration_noise:
   max_mm: 2.0
 

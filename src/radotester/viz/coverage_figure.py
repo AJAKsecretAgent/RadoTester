@@ -8,36 +8,58 @@ strip in the colour of the source, and one column per QA test. A cell holds
 the smallest magnitude of the fault that the test detects, as a number with
 its unit and, by its colour, as a fraction of the largest magnitude of
 interest of the fault: the darker, the smaller the fault found. A cell of a
-test that does not detect the fault within its range is hatched and holds a
-dash. The last column is the time to detection in days of the fault at its
-largest magnitude of interest.
+test that does not reach the detection level within the range of the fault
+is hatched and holds the largest share of its trials that the test fails at
+one magnitude, or a dash where it fails in none: a test that fails often,
+but not often enough, is thereby told from a test that never fails. An
+entry that is undecided at its number of trials carries an asterisk. The
+last column is the time to detection in days of the fault at its largest
+magnitude of interest. Notes under the matrix say how to read it, how many
+trials each test has and how often it fails without any fault.
 
-The ranking has one bar per fault, in the colour of its error source: the
-loss of target coverage at the largest magnitude at which no test reaches
-the detection level, largest loss on top, with that magnitude, the dose
-shift, the rise of the blur and the share of the trials that the best single
-test fails written at its end.
+Two properties of the model show in the matrix and are stated in its notes.
+A camera shifted along its own line of sight, or turned about it, changes
+next to nothing in the estimated target position and in the dose; since the
+direction of a fault of one imager is drawn at random, the occurrences near
+that direction pass every test, and their share caps the detection
+probability below the level in the row of the shift of one imager. And the
+path verification of the model passes only if every node is within the
+per-node limit, which is stricter than the acceptable level of the report
+its tolerances come from (``configs/qa_tolerances.yaml``).
+
+The second figure shows what goes unnoticed. Each fault is taken at the
+largest magnitude at which no single test reaches the detection level, and
+only the occurrences that pass all five tests are drawn: how many of the
+paired trials they are, and the dose shift and the loss of target coverage
+in them, mean and largest. The mean loss over all trials, those that fail a
+test included, is written beside as secondary text.
 """
 
+import math
+import textwrap
 from collections.abc import Sequence
 from types import MappingProxyType
+from typing import Literal
 
 import numpy as np
 from matplotlib import colormaps
+from matplotlib.artist import Artist
 from matplotlib.axes import Axes
 from matplotlib.cm import ScalarMappable
 from matplotlib.colors import Colormap, ListedColormap, Normalize, to_hex, to_rgb
 from matplotlib.figure import Figure
+from matplotlib.lines import Line2D
 from matplotlib.patches import Patch, Rectangle
 from matplotlib.typing import ColorType
 
-from radotester.coverage.dosimetry import SilentFault, SlipThrough, ranked
+from radotester.coverage.dosimetry import FaultSlip, SlipThrough, ranked
 from radotester.coverage.matrix import CoverageMatrix, FaultCoverage
 from radotester.errors.faults import FRACTION, Fault
 from radotester.errors.sources import ErrorSource
 from radotester.qa.result import QATest
 from radotester.viz.style import (
     AXIS_INK,
+    DPI,
     ERROR_SOURCES,
     PRIMARY_INK,
     SECONDARY_INK,
@@ -76,10 +98,13 @@ CELL_COLOURMAP = "Greens_r"
 CELL_COLOURMAP_RANGE = (0.15, 0.8)
 COLOUR_STEPS = 256
 
-# A cell without a detection: a pale neutral fill, hatched, holding a dash.
-NOT_DETECTED_COLOUR = "#f1f1f1"
-NOT_DETECTED_HATCH = "////"
-NOT_DETECTED_TEXT = "\N{EN DASH}"
+# A cell below the detection level: a pale neutral fill, hatched. It holds
+# the largest share of the trials that the test fails, or a dash for none.
+# An entry that is undecided at its number of trials ends with the mark.
+BELOW_LEVEL_COLOUR = "#f1f1f1"
+BELOW_LEVEL_HATCH = "////"
+NEVER_FAILS_TEXT = "\N{EN DASH}"
+UNDECIDED_MARK = "*"
 
 # Geometry of the matrix in units of one cell: the gap left between the rows
 # of two error sources, the gap before the column of the time to detection,
@@ -96,17 +121,45 @@ CELL_EDGE_WIDTH = 2.0
 DARK_TEXT_LUMINANCE = 0.45
 LUMINANCE_WEIGHTS = (0.2126, 0.7152, 0.0722)
 
-# The bars of the ranking: their height where neighbouring bars are one unit
-# apart, the distance in points of the words at their end, and the room kept
-# for those words right of the longest bar, as a fraction of its length. A
-# fault that no test detects anywhere in its range is hatched.
+# Entries of the key of a figure in one line.
+KEY_COLUMNS = 4
+
+# The notes of a figure are set in the small text size and broken into lines
+# by a count of characters: the width of the image divided by this mean
+# advance of one character, in px of the image. A little above the true mean
+# of the typeface at that size, so that a line of wide letters still fits.
+NOTE_CHARACTER_PX = 12.0
+TIED_PER_CENT = "\N{NO-BREAK SPACE}%"
+
+# The second figure. Relative widths of its three panels: the count of the
+# occurrences that pass every test, their dose shift and their loss of
+# coverage, the last with room for the words at the end of each row. The
+# height of a bar where neighbouring rows are one unit apart, the width in
+# points of the line from a mean to a largest value and of the line of the
+# tolerance, the room right of the longest mark (and of the tolerance) as a
+# fraction of its length, and the distance in points of the words from the
+# mark they follow. A fault shown at the end of its range is hatched.
+PANEL_WIDTHS = (1.0, 1.25, 2.0)
 BAR_HEIGHT = 0.62
-BAR_LABEL_GAP = 4.0
-BAR_LABEL_ROOM = 1.3
-NEVER_DETECTED_HATCH = "////"
-FAULT_FREE_NAME = "fault_free"
+RANGE_LINE_WIDTH = 1.4
+TOLERANCE_LINE_WIDTH = 1.0
+COUNT_LABEL_ROOM = 0.25
+TOLERANCE_ROOM = 0.1
+LOSS_LABEL_ROOM = 0.6
+LABEL_GAP = 4.0
+RANGE_END_HATCH = "////"
+MEAN_MARKER = "o"
+LARGEST_MARKER = "|"
+LARGEST_MARKER_SIZE = 9.0
 
 PERCENT = 100.0
+
+# Where the notes of a figure can be written: above or below its axes.
+NoteLocation = Literal["outside upper left", "outside lower left"]
+
+# Guards the rounding down of a share against the last digits of a division:
+# 89 of 100 trials must read 89 %, not 88 %.
+ROUND_OFF = 1e-9
 
 
 def cell_name(key: str, column: str) -> str:
@@ -125,9 +178,9 @@ def magnitude_text(fault: Fault, magnitude: float) -> str:
 
 
 def interval_text(days: float) -> str:
-    """Return an interval in days as words: ``"monthly, 30 d"``."""
+    """Return an interval in days on two lines: its word, then ``"30 d"``."""
     word = INTERVAL_WORDS.get(days)
-    return f"every {days:g} d" if word is None else f"{word}, {days:g} d"
+    return f"every\n{days:g} d" if word is None else f"{word}\n{days:g} d"
 
 
 def by_source(faults: Sequence[Fault]) -> list[int]:
@@ -165,41 +218,61 @@ def _text_colour(fill: ColorType) -> str:
     return PRIMARY_INK if luminance > DARK_TEXT_LUMINANCE else SURFACE
 
 
-def _draw_cell(
-    axes: Axes, centre: tuple[float, float], text: str | None, fill: ColorType
-) -> Rectangle:
-    """Draw one cell around ``centre``, filled with ``fill``, and return it.
+def share_text(share: float) -> str:
+    """Return a share of trials as a whole per cent, rounded down: ``"89 %"``.
 
-    The cell holds ``text``, or is hatched and holds a dash when ``text`` is
-    ``None``: a cell without a detection.
+    Rounded down so that a share below a level never reads as that level. A
+    share above zero and below one per cent is written ``"<1 %"``.
+    """
+    percent = math.floor(PERCENT * share + ROUND_OFF)
+    return "<1 %" if share > 0.0 and percent == 0 else f"{percent} %"
+
+
+def marked(text: str, undecided: bool) -> str:
+    """Return ``text``, with the mark of an undecided entry where it is one."""
+    return text + UNDECIDED_MARK if undecided else text
+
+
+def _draw_cell(
+    axes: Axes, centre: tuple[float, float], text: str, fill: ColorType | None
+) -> Rectangle:
+    """Draw one cell around ``centre`` holding ``text``, and return it.
+
+    The cell is filled with ``fill``; with ``None`` it is a cell below the
+    detection level, hatched on its neutral fill.
     """
     column, row = centre
+    below = fill is None
+    colour = BELOW_LEVEL_COLOUR if fill is None else fill
     cell = Rectangle(
         (column - 0.5, row - 0.5),
         1.0,
         1.0,
-        facecolor=fill,
+        facecolor=colour,
         edgecolor=SURFACE,
         linewidth=CELL_EDGE_WIDTH,
-        hatch=None if text is not None else NOT_DETECTED_HATCH,
+        hatch=BELOW_LEVEL_HATCH if below else None,
     )
     axes.add_patch(cell)
     axes.text(
         column,
         row,
-        NOT_DETECTED_TEXT if text is None else text,
+        text,
         ha="center",
         va="center",
         fontsize="small",
-        color=SECONDARY_INK if text is None else _text_colour(fill),
+        color=SECONDARY_INK if below else _text_colour(colour),
     )
     return cell
 
 
-def _draw_row(axes: Axes, fault: Fault, coverage: FaultCoverage, row: float) -> None:
+def _draw_row(
+    axes: Axes, fault: Fault, coverage: FaultCoverage, row: float, level: float
+) -> None:
     """Draw the row of one fault at height ``row``: strip, cells, time to detection.
 
-    The cells are named by the fault and the place of their column.
+    The cells are named by the fault and the place of their column; ``level``
+    is the detection level that a hatched cell stays below.
     """
     colours = cell_colourmap()
     strip = Rectangle(
@@ -212,20 +285,29 @@ def _draw_row(axes: Axes, fault: Fault, coverage: FaultCoverage, row: float) -> 
         gid=cell_name(fault.key, SOURCE_NAME),
     )
     axes.add_patch(strip)
-    for column, magnitude in enumerate(coverage.smallest_detectable):
+    entries = zip(
+        coverage.smallest_detectable,
+        coverage.highest_probability,
+        coverage.undecided,
+        strict=True,
+    )
+    for column, (magnitude, highest, undecided) in enumerate(entries):
         if magnitude is None:
-            cell = _draw_cell(axes, (column, row), None, NOT_DETECTED_COLOUR)
+            text = share_text(highest) if highest else NEVER_FAILS_TEXT
+            cell = _draw_cell(axes, (column, row), marked(text, undecided), None)
         else:
             fill = to_hex(colours(magnitude / fault.max_magnitude))
-            text = magnitude_text(fault, magnitude)
+            text = marked(magnitude_text(fault, magnitude), undecided)
             cell = _draw_cell(axes, (column, row), text, fill)
         cell.set_gid(cell_name(fault.key, str(column)))
     days = coverage.days_at_largest
     time_column = len(coverage.smallest_detectable) + TIME_COLUMN_GAP
     if days is None:
-        cell = _draw_cell(axes, (time_column, row), None, NOT_DETECTED_COLOUR)
+        text = marked(f"below {level * PERCENT:.0f} %", coverage.days_undecided)
+        cell = _draw_cell(axes, (time_column, row), text, None)
     else:
-        cell = _draw_cell(axes, (time_column, row), f"{days:g}", SURFACE)
+        text = marked(f"{days:g}", coverage.days_undecided)
+        cell = _draw_cell(axes, (time_column, row), text, SURFACE)
     cell.set_gid(cell_name(fault.key, TIME_NAME))
 
 
@@ -246,12 +328,12 @@ def _head_columns(axes: Axes, matrix: CoverageMatrix) -> None:
         spine.set_visible(False)
 
 
-def _matrix_key(faults: Sequence[Fault]) -> list[Patch]:
-    """Return the key of the matrix: the sources shown and the hatched cell."""
+def _source_key(faults: Sequence[Fault]) -> list[Patch]:
+    """Return the key of the error sources that ``faults`` belong to."""
     shown = [
         source for source in ErrorSource if any(f.source == source for f in faults)
     ]
-    handles = [
+    return [
         Patch(
             facecolor=ERROR_SOURCES[source].colour,
             edgecolor=SURFACE,
@@ -259,15 +341,103 @@ def _matrix_key(faults: Sequence[Fault]) -> list[Patch]:
         )
         for source in shown
     ]
-    handles.append(
-        Patch(
-            facecolor=NOT_DETECTED_COLOUR,
-            edgecolor=AXIS_INK,
-            hatch=NOT_DETECTED_HATCH,
-            label="not detected within the fault's range",
-        )
+
+
+def _listed(names: Sequence[str]) -> str:
+    """Return ``names`` as words: ``"a, b and c"``."""
+    if len(names) == 1:
+        return names[0]
+    return f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def false_alarm_text(matrix: CoverageMatrix) -> str:
+    """Return the false alarms of the tests as a sentence with counts and bounds.
+
+    Tests with the same count among the same number of trials are named
+    together. The bound is the upper end of the Wilson interval of the rate,
+    which a count of zero does not show to be zero.
+    """
+    groups: dict[tuple[int, int, float], list[str]] = {}
+    for test, count, trials, bound in zip(
+        matrix.tests,
+        matrix.false_alarm_count,
+        matrix.trial_counts,
+        matrix.false_alarm_bound,
+        strict=True,
+    ):
+        name = TEST_LABELS[test].replace("\n", " ")
+        groups.setdefault((count, trials, bound), []).append(name)
+    parts = [
+        f"{count} of {trials} runs fail for {_listed(names)} "
+        f"(rate below {bound * PERCENT:.1f} %)"
+        for (count, trials, bound), names in groups.items()
+    ]
+    return (
+        f"Trials per test and false alarms. Without any fault, {'; '.join(parts)}. "
+        f"Each bound is the upper end of the {matrix.confidence_level * PERCENT:.0f} % "
+        "Wilson interval."
     )
-    return handles
+
+
+def matrix_notes(matrix: CoverageMatrix) -> list[str]:
+    """Return the notes written under the coverage matrix, one string per note."""
+    level = f"{matrix.detection_level * PERCENT:.0f} %"
+    confidence = f"{matrix.confidence_level * PERCENT:.0f} %"
+    return [
+        "Coloured cell: the smallest magnitude of the grid at which the test fails "
+        f"in at least {level} of its trials. Hatched cell: the test stays below "
+        f"{level} over the fault's whole range; the number is the largest share of "
+        "its trials that it fails at one magnitude, rounded down, and a dash means "
+        "that it fails in none.",
+        f"{UNDECIDED_MARK} Undecided at this number of trials: the {confidence} "
+        f"Wilson interval of the share contains {level} at the magnitude shown or "
+        "at the step below it (hatched cell: at the share shown), so another run "
+        "could give another entry.",
+        false_alarm_text(matrix),
+        "Days to detection: the delay until the next run of the most frequent test "
+        f"that catches at least {level} of the occurrences of the fault at its "
+        "largest magnitude. The occurrences that this test misses can stay "
+        "unnoticed longer.",
+        "One imager: a camera shifted along its own line of sight, or turned about "
+        "it, changes next to nothing in the estimated target position and in the "
+        "dose. The direction is drawn at random, so the occurrences near that "
+        "direction pass every test and move the dose little; they keep a row "
+        f"below {level}.",
+        "Path verification passes here only if every node is within the per-node "
+        "limit and the RMS within its acceptable limit. The per-node limit belongs "
+        "to the preferred tier of the 2025 task group report (and is the limit of "
+        "the 2011 report and of the practice guidelines); the acceptable tier of "
+        "the 2025 report is the RMS alone, by which this column would detect less.",
+    ]
+
+
+def _write_notes(figure: Figure, notes: Sequence[str], loc: NoteLocation) -> None:
+    """Write ``notes`` on ``figure`` as a block of small text at ``loc``.
+
+    Each note starts a new line and is broken to the width of the image, a
+    number never parted from its per cent sign. The block is a legend
+    without handles, so that the layout makes room for it; ``loc`` is a
+    legend location outside the axes.
+    """
+    width_px = figure.get_size_inches()[0] * DPI
+    width = int(width_px / NOTE_CHARACTER_PX)
+    handles = [
+        Patch(
+            facecolor="none",
+            edgecolor="none",
+            label=textwrap.fill(
+                note.replace(" %", TIED_PER_CENT), width, subsequent_indent="    "
+            ),
+        )
+        for note in notes
+    ]
+    figure.legend(
+        handles=handles,
+        loc=loc,
+        fontsize="small",
+        handlelength=0.0,
+        handletextpad=0.0,
+    )
 
 
 def draw_coverage_matrix_figure(
@@ -278,8 +448,9 @@ def draw_coverage_matrix_figure(
     Parameters
     ----------
     matrix
-        Smallest detectable magnitude of each fault by each test and the
-        time to detection in days at the largest magnitude of interest.
+        Smallest detectable magnitude of each fault by each test, or the
+        highest detection probability where the level is not reached, and
+        the time to detection in days at the largest magnitude of interest.
     faults
         The faults of ``matrix``, in its order; they give each row its
         words, its unit, its largest magnitude of interest and its source.
@@ -290,7 +461,8 @@ def draw_coverage_matrix_figure(
     -------
     One row per fault, grouped by error source, and one column per test
     with its interval, as the module states. The colour scale is named
-    beside the matrix with the detection level and the number of trials.
+    beside the matrix with the detection level; the notes under it are
+    those of ``matrix_notes``.
 
     Raises
     ------
@@ -305,9 +477,15 @@ def draw_coverage_matrix_figure(
         figure = new_figure(size_px)
         axes = figure.subplots()
         for place, position in zip(places, positions, strict=True):
-            _draw_row(axes, faults[place], matrix.faults[place], position)
+            _draw_row(
+                axes,
+                faults[place],
+                matrix.faults[place],
+                position,
+                matrix.detection_level,
+            )
         labels = [
-            f"{faults[place].label}\nup to "
+            f"{faults[place].label}, up to "
             f"{magnitude_text(faults[place], faults[place].max_magnitude)}"
             for place in places
         ]
@@ -319,74 +497,208 @@ def draw_coverage_matrix_figure(
         bar.outline.set_visible(False)
         bar.set_label(
             "smallest magnitude that the test fails\nin at least "
-            f"{matrix.detection_level * PERCENT:.0f} % of {matrix.trial_count} "
-            "simulated trials,\nas a fraction of the fault's largest magnitude"
+            f"{matrix.detection_level * PERCENT:.0f} % of its simulated trials,\n"
+            "as a fraction of the fault's largest magnitude"
         )
-        handles = _matrix_key(faults)
-        figure.legend(handles=handles, loc="outside lower center", ncols=3)
+        handles = _source_key(faults)
+        handles.append(
+            Patch(
+                facecolor=BELOW_LEVEL_COLOUR,
+                edgecolor=AXIS_INK,
+                hatch=BELOW_LEVEL_HATCH,
+                label=f"below {matrix.detection_level * PERCENT:.0f} % in the "
+                "whole range",
+            )
+        )
+        figure.legend(handles=handles, loc="outside upper center", ncols=KEY_COLUMNS)
+        _write_notes(figure, matrix_notes(matrix), "outside lower left")
         settle_layout(figure)
     return figure
 
 
-def _bar_text(fault: Fault, silent: SilentFault) -> str:
-    """Return the words at the end of the bar of one fault."""
-    effect = silent.effect
-    if not silent.magnitude:
-        return "no silent step: the smallest step tried is detected"
-    return (
-        f"{magnitude_text(fault, silent.magnitude)}:  shift "
-        f"{effect.shift_mm:.2f} mm,  blur {effect.blur_rise_mm:+.2f} mm,  "
-        f"best test fails in {silent.best_detection * PERCENT:.0f} %"
+def slip_label(fault: Fault, slip: FaultSlip) -> str:
+    """Return the words of the row of one fault: its name and the magnitude taken.
+
+    A magnitude of zero says that the first step of the grid already reaches
+    the detection level: the row then shows the machine without the fault.
+    """
+    return f"{fault.label}, {magnitude_text(fault, slip.magnitude)}"
+
+
+def undetected_notes(slip: SlipThrough) -> list[str]:
+    """Return the notes written above the second figure, one string per note."""
+    level = f"{slip.detection_level * PERCENT:.0f} %"
+    free = slip.fault_free
+    return [
+        "Each fault is taken at the largest magnitude of its grid at which no "
+        f"single test fails in at least {level} of its trials (beside its name; "
+        "it can move by a step in another run where the coverage matrix marks an "
+        "entry as undecided). A test can still fail there in most occurrences. "
+        "Drawn are only the occurrences that pass all five tests, the ones that "
+        f"go unnoticed: how many of the {slip.trial_count} paired trials (all "
+        "five tests on the same machine and noise) they are, and the dose in "
+        "them.",
+        f"A dose shift below {slip.end_to_end_tolerance_mm:g} mm in those "
+        "occurrences is by construction: the end-to-end test measures this shift "
+        "on the same delivery and fails from its tolerance on; another delivery "
+        "on the same machine differs by the noise of the localisations.",
+        "The tests are run at different intervals (daily, monthly, quarterly, "
+        "annual). An occurrence that a test catches still goes unnoticed until "
+        "that test is next run: that delay is the time to detection of the "
+        "coverage matrix.",
+        f"Without any fault, at the nominal error budget, over all "
+        f"{free.delivery_count} trials: shift {free.shift_mm:.2f} mm on average "
+        f"and {free.largest_shift_mm:.2f} mm at most, loss "
+        f"{free.coverage_loss_points:.2f} points on average and "
+        f"{free.largest_coverage_loss_points:.2f} at most.",
+    ]
+
+
+def _draw_range(
+    axes: Axes, row: float, mean: float, largest: float, colour: ColorType
+) -> None:
+    """Draw a mean and a largest value of one row: a dot, a line and a tick."""
+    axes.hlines(row, mean, largest, color=colour, linewidth=RANGE_LINE_WIDTH)
+    axes.plot([mean], [row], MEAN_MARKER, color=colour)
+    axes.plot(
+        [largest],
+        [row],
+        LARGEST_MARKER,
+        color=colour,
+        markersize=LARGEST_MARKER_SIZE,
+        markeredgewidth=RANGE_LINE_WIDTH,
     )
 
 
-def _undetected_key(slip: SlipThrough) -> list[Patch]:
-    """Return the key of the ranking: the hatched bar and the fault-free machine."""
-    free = slip.fault_free
+def _range_key() -> list[Line2D]:
+    """Return the key of the marks of ``_draw_range``: the mean and the largest."""
     return [
-        Patch(
-            facecolor=SECONDARY_INK,
-            edgecolor=SURFACE,
-            hatch=NEVER_DETECTED_HATCH,
-            label="no test detects the fault anywhere in its range: "
-            "shown at its largest magnitude",
+        Line2D(
+            [],
+            [],
+            linestyle="none",
+            marker=MEAN_MARKER,
+            color=SECONDARY_INK,
+            label="mean of the occurrences that pass",
         ),
-        Patch(
-            facecolor="none",
-            edgecolor="none",
-            label=(
-                "without any fault, at the nominal error budget: loss "
-                f"{free.coverage_loss_points:.2f} points, "
-                f"shift {free.shift_mm:.2f} mm, blur {free.blur_rise_mm:+.2f} mm"
-            ),
+        Line2D(
+            [],
+            [],
+            linestyle="none",
+            marker=LARGEST_MARKER,
+            markersize=LARGEST_MARKER_SIZE,
+            markeredgewidth=RANGE_LINE_WIDTH,
+            color=SECONDARY_INK,
+            label="largest among them",
         ),
     ]
+
+
+def _draw_counts(
+    axes: Axes, order: Sequence[FaultSlip], colours: Sequence[str], trial_count: int
+) -> None:
+    """Draw how many paired trials pass every test, one bar per fault."""
+    counts = [slip.passed_count for slip in order]
+    bars = axes.barh(
+        np.arange(len(order), dtype=np.float64),
+        counts,
+        height=BAR_HEIGHT,
+        color=colours,
+        edgecolor=SURFACE,
+    )
+    for slip, bar in zip(order, bars.patches, strict=True):
+        bar.set_gid(slip.key)
+        if slip.range_end:
+            bar.set_hatch(RANGE_END_HATCH)
+    axes.bar_label(
+        bars,
+        labels=[str(count) for count in counts],
+        padding=LABEL_GAP,
+        fontsize="small",
+        color=PRIMARY_INK,
+    )
+    axes.set_xlim(0.0, (1.0 + COUNT_LABEL_ROOM) * trial_count)
+    axes.set_xlabel(f"pass all five tests\n(of {trial_count} trials)")
+
+
+def _draw_shifts(
+    axes: Axes, order: Sequence[FaultSlip], colours: Sequence[str], slip: SlipThrough
+) -> None:
+    """Draw the dose shift where every test passes, against the tolerance."""
+    tolerance_mm = slip.end_to_end_tolerance_mm
+    axes.axvline(
+        tolerance_mm,
+        color=SECONDARY_INK,
+        linestyle="--",
+        linewidth=TOLERANCE_LINE_WIDTH,
+    )
+    for row, (fault, colour) in enumerate(zip(order, colours, strict=True)):
+        if fault.passed is not None:
+            effect = fault.passed
+            _draw_range(axes, row, effect.shift_mm, effect.largest_shift_mm, colour)
+    axes.set_xlim(0.0, (1.0 + TOLERANCE_ROOM) * tolerance_mm)
+    axes.set_xlabel(f"their dose shift (mm)\ndashed: tolerance, {tolerance_mm:g} mm")
+
+
+def _draw_losses(
+    axes: Axes, order: Sequence[FaultSlip], colours: Sequence[str], slip: SlipThrough
+) -> None:
+    """Draw the loss of coverage where every test passes, and that of all trials."""
+    largest = [
+        fault.passed.largest_coverage_loss_points
+        for fault in order
+        if fault.passed is not None
+    ]
+    reach = max([*largest, 1.0 / PERCENT])
+    for row, (fault, colour) in enumerate(zip(order, colours, strict=True)):
+        end = 0.0
+        if fault.passed is not None:
+            effect = fault.passed
+            end = effect.largest_coverage_loss_points
+            _draw_range(axes, row, effect.coverage_loss_points, end, colour)
+        axes.annotate(
+            f"all trials: {fault.all_trials.coverage_loss_points:.2f}",
+            (end, row),
+            xytext=(2.0 * LABEL_GAP, 0.0),
+            textcoords="offset points",
+            va="center",
+            fontsize="small",
+            color=SECONDARY_INK,
+        )
+    axes.set_xlim(0.0, (1.0 + LOSS_LABEL_ROOM) * reach)
+    axes.set_xlabel(
+        "their loss of target coverage\n(percentage points; grey: mean of all "
+        f"{slip.trial_count} trials)"
+    )
 
 
 def draw_undetected_figure(
     slip: SlipThrough, faults: Sequence[Fault], size_px: tuple[int, int]
 ) -> Figure:
-    """Return the ranking of the faults by what they do to the dose unnoticed.
+    """Return the figure of what each fault does to the dose where it goes unnoticed.
 
     Parameters
     ----------
     slip
-        Each fault at its largest silent magnitude and its mean effect on
-        the dose: loss of target coverage in percentage points, dose shift
-        and rise of the blur in mm.
+        Each fault at the largest magnitude at which no single test reaches
+        the detection level: how many paired trials pass all five tests
+        there, and the effect on the dose in those trials and in all trials
+        (dose shift in mm, loss of target coverage in percentage points).
     faults
-        The faults of ``slip``, in its order; they give each bar its words,
+        The faults of ``slip``, in its order; they give each row its words,
         its unit and its source.
     size_px
         Width and height of the image.
 
     Returns
     -------
-    One horizontal bar per fault, the largest loss of coverage on top, in
-    the colour of the fault's error source, hatched for a fault that no test
-    detects anywhere in its range; the silent magnitude, the dose shift, the
-    rise of the blur and the largest detection probability of a single test
-    at that magnitude are written at its end.
+    One row per fault, in the colour of its error source and in the order
+    of ``radotester.coverage.dosimetry.ranked``, over three panels: the
+    number of paired trials that pass all five tests, hatched for a fault
+    shown at the end of its range; the dose shift in those trials, mean and
+    largest, against the end-to-end tolerance; and their loss of target
+    coverage, mean and largest, with the mean over all trials written
+    beside it. The notes above are those of ``undetected_notes``.
 
     Raises
     ------
@@ -394,45 +706,36 @@ def draw_undetected_figure(
         If ``faults`` are not the faults of ``slip``.
     """
     by_key = {fault.key: fault for fault in faults}
-    if list(by_key) != [silent.key for silent in slip.faults]:
+    if list(by_key) != [fault.key for fault in slip.faults]:
         raise ValueError("the faults are not those of the ranking")
     order = ranked(slip.faults)
-    losses = [silent.effect.coverage_loss_points for silent in order]
+    colours = [ERROR_SOURCES[by_key[fault.key].source].colour for fault in order]
     with project_style():
         figure = new_figure(size_px)
-        axes = figure.subplots()
-        bars = axes.barh(
+        counts, shifts, losses = figure.subplots(
+            1, 3, sharey=True, width_ratios=PANEL_WIDTHS
+        )
+        _draw_counts(counts, order, colours, slip.trial_count)
+        _draw_shifts(shifts, order, colours, slip)
+        _draw_losses(losses, order, colours, slip)
+        counts.set_yticks(
             np.arange(len(order), dtype=np.float64),
-            losses,
-            height=BAR_HEIGHT,
-            color=[ERROR_SOURCES[by_key[silent.key].source].colour for silent in order],
-            edgecolor=SURFACE,
+            [slip_label(by_key[fault.key], fault) for fault in order],
         )
-        for silent, bar in zip(order, bars.patches, strict=True):
-            bar.set_gid(silent.key)
-            if silent.never_detected:
-                bar.set_hatch(NEVER_DETECTED_HATCH)
-        axes.bar_label(
-            bars,
-            labels=[_bar_text(by_key[silent.key], silent) for silent in order],
-            padding=BAR_LABEL_GAP,
-            fontsize="small",
-            color=PRIMARY_INK,
+        counts.invert_yaxis()
+        for axes in (counts, shifts, losses):
+            axes.grid(visible=False, axis="y")
+        handles: list[Artist] = [*_source_key(faults), *_range_key()]
+        handles.append(
+            Patch(
+                facecolor=SECONDARY_INK,
+                edgecolor=SURFACE,
+                hatch=RANGE_END_HATCH,
+                label="end of the fault's range: no test reaches "
+                f"{slip.detection_level * PERCENT:.0f} % in it",
+            )
         )
-        axes.set_yticks(
-            np.arange(len(order), dtype=np.float64),
-            [by_key[silent.key].label for silent in order],
-        )
-        axes.invert_yaxis()
-        axes.grid(visible=False, axis="y")
-        axes.set_xlim(0.0, (1.0 + BAR_LABEL_ROOM) * max(*losses, 1.0 / PERCENT))
-        axes.set_xlabel(
-            "loss of target coverage at the largest magnitude that no single test "
-            "detects reliably\n(percentage points of the target volume, mean of "
-            f"{slip.trial_count} simulated deliveries)"
-        )
-        sources = _matrix_key(faults)[:-1]
-        figure.legend(handles=sources, loc="outside lower center", ncols=3)
-        figure.legend(handles=_undetected_key(slip), loc="outside upper left")
+        figure.legend(handles=handles, loc="outside lower center", ncols=3)
+        _write_notes(figure, undetected_notes(slip), "outside upper left")
         settle_layout(figure)
     return figure

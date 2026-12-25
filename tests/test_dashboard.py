@@ -18,6 +18,8 @@ from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import Any
 
+import anthropic
+import httpx2
 import numpy as np
 import pytest
 import streamlit as st
@@ -199,9 +201,17 @@ def use_classifier(
 def offline_panels(
     panel: ModuleType, diagnosis: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[None]:
-    """Keep every test off the classifier's training, the real key and the network."""
+    """Keep every test off the classifier's training, the real key and the network.
 
-    def no_client(_api_key: str) -> Any:
+    A test that needs a client puts its own in place with ``use_assistant``.
+    The panel turns an error of the assistant into a sentence on the page, so
+    an attempt to make any other client is also counted and fails the test
+    afterwards.
+    """
+    attempts: list[str] = []
+
+    def no_client(api_key: str) -> Any:
+        attempts.append(api_key)
         raise AssertionError("no client may be made in this test")
 
     monkeypatch.setattr(assistant, "resolve_api_key", lambda _root: None)
@@ -209,6 +219,7 @@ def offline_panels(
     use_classifier(panel, monkeypatch, fake_classifier(diagnosis, THRESHOLD))
     yield
     panel.trained_classifier.clear()
+    assert not attempts
 
 
 @pytest.fixture
@@ -816,7 +827,7 @@ def test_diagnosis_summary_puts_the_ranked_answer_beside_what_was_injected(
     ]
     assert summary["ranked"][0]["label"] == wording.FAULT_WORDING["tool_tilt"].label
     assert summary["ranked"][2]["label"] == wording.NO_FAULT_WORDING.label
-    assert summary["indistinguishable"] == [
+    assert summary["confused_with"] == [
         {"key": "tool_offset", "label": offset, "technical": "tool_offset"}
     ]
     assert summary["group_probability"] == pytest.approx(0.9)
@@ -1058,11 +1069,21 @@ def test_diagnosis_panel_says_in_plain_words_when_the_survey_cannot_be_taken(
 
 
 class ScriptedStream:
-    """An open answer that yields scripted pieces and then its stop reason."""
+    """An open answer: scripted pieces, an error if any, then its stop reason."""
 
-    def __init__(self, pieces: list[str], stop_reason: str) -> None:
-        self.text_stream = iter(pieces)
+    def __init__(
+        self, pieces: list[str], stop_reason: str, error: Exception | None
+    ) -> None:
+        self.pieces = pieces
         self.stop_reason = stop_reason
+        self.error = error
+
+    def __iter__(self) -> Iterator[SimpleNamespace]:
+        """Yield each piece as a text event of the stream, then raise the error."""
+        for piece in self.pieces:
+            yield SimpleNamespace(type="text", text=piece, replayed=None)
+        if self.error is not None:
+            raise self.error
 
     def __enter__(self) -> "ScriptedStream":
         """Open the stream."""
@@ -1079,19 +1100,30 @@ class ScriptedStream:
 class ScriptedClient:
     """Stands in for the SDK client: records each request, answers from a script."""
 
-    def __init__(self, pieces: list[str], stop_reason: str = "end_turn") -> None:
+    def __init__(
+        self,
+        pieces: list[str],
+        stop_reason: str = "end_turn",
+        error: Exception | None = None,
+    ) -> None:
         self.pieces = pieces
         self.stop_reason = stop_reason
+        self.error = error
         self.requests: list[dict[str, Any]] = []
+        self.closed = 0
         self.beta = SimpleNamespace(messages=self)
 
     def stream(self, **request: Any) -> ScriptedStream:
         """Record ``request`` and open the scripted answer to it."""
         self.requests.append(request)
-        return ScriptedStream(self.pieces, self.stop_reason)
+        return ScriptedStream(self.pieces, self.stop_reason, self.error)
+
+    def close(self) -> None:
+        """Count that the page has closed the client."""
+        self.closed += 1
 
 
-def use_assistant(monkeypatch: pytest.MonkeyPatch, client: ScriptedClient) -> list[str]:
+def use_assistant(monkeypatch: pytest.MonkeyPatch, client: Any) -> list[str]:
     """Give the page a made-up key and ``client``; return the keys clients got."""
     keys: list[str] = []
 
@@ -1150,6 +1182,7 @@ def test_assistant_panel_streams_an_answer_about_the_results_on_the_page(
 
     assert not app.exception
     assert keys == [FAKE_KEY]
+    assert client.closed == 1
     first = client.requests[0]["messages"]
     assert sent_results(client.requests[0]) == {**results, "diagnosis": None}
     assert first[0]["content"][1]["text"] == assistant.DEFAULT_QUESTION
@@ -1185,7 +1218,7 @@ def test_assistant_panel_streams_an_answer_about_the_results_on_the_page(
     press(app, "New random draw")
     assert not app.exception
     assert not app.chat_message
-    assert len(client.requests) == 3
+    assert len(client.requests) == client.closed == 3
 
 
 def test_a_declined_answer_is_kept_as_the_refusal_message_alone(
@@ -1201,6 +1234,114 @@ def test_a_declined_answer_is_kept_as_the_refusal_message_alone(
     assert not app.exception
     assert len(client.requests) == 1
     assert spoken(app) == [[assistant.DEFAULT_QUESTION], [assistant.REFUSAL_MESSAGE]]
+
+
+def kept_turns(app: AppTest) -> list[tuple[str, str]]:
+    """Return the questions and answers that the page keeps in its session."""
+    turns: list[tuple[str, str]] = app.session_state[CONVERSATION_KEY]["turns"]
+    return turns
+
+
+def assert_only_the_failure_sentence(app: AppTest) -> None:
+    """Check that the assistant's failure is one sentence and nothing else failed."""
+    sentence = assistant.UNEXPECTED_FAILURE_MESSAGE
+    assert not app.exception
+    assert not app.error
+    assert not any("simulator reported" in note.value for note in app.caption)
+    assert spoken(app)[-1][-1] == sentence
+    assert kept_turns(app) == [(assistant.DEFAULT_QUESTION, sentence)]
+
+
+# What the address of the service answers when it is not the service: a
+# stream with an event that is not JSON, an empty body, a network's login page.
+NOT_AN_ANSWER = [
+    pytest.param(
+        {"content-type": "text/event-stream"},
+        b"event: message_start\ndata: {not json\n\n",
+        id="malformed-event",
+    ),
+    pytest.param({"content-type": "text/event-stream"}, b"", id="empty-body"),
+    pytest.param({"content-type": "text/html"}, b"<html>log in</html>", id="html"),
+]
+
+
+@pytest.mark.parametrize(("headers", "body"), NOT_AN_ANSWER)
+def test_response_that_is_not_an_answer_gives_one_plain_sentence_in_the_panel(
+    monkeypatch: pytest.MonkeyPatch, headers: dict[str, str], body: bytes
+) -> None:
+    def respond(_request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200, headers=headers, content=body)
+
+    transport = httpx2.MockTransport(respond)
+    client = anthropic.Anthropic(
+        api_key=FAKE_KEY,
+        max_retries=0,
+        http_client=anthropic.DefaultHttpxClient(transport=transport),
+    )
+    use_assistant(monkeypatch, client)
+    app = run_app()
+
+    press(app, EXPLAIN)
+
+    assert_only_the_failure_sentence(app)
+    assert spoken(app) == [
+        [assistant.DEFAULT_QUESTION],
+        [assistant.UNEXPECTED_FAILURE_MESSAGE],
+    ]
+    assert client.is_closed()
+
+
+def test_error_in_mid_answer_that_is_not_of_the_sdk_ends_it_with_the_plain_sentence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = ScriptedClient(["Half an answ"], error=ValueError("not of the SDK"))
+    use_assistant(monkeypatch, client)
+    app = run_app()
+
+    press(app, EXPLAIN)
+
+    assert_only_the_failure_sentence(app)
+    assert spoken(app)[-1] == ["Half an answ", assistant.UNEXPECTED_FAILURE_MESSAGE]
+    assert client.closed == 1
+
+    app.run()
+
+    assert_only_the_failure_sentence(app)
+    assert spoken(app)[-1] == [assistant.UNEXPECTED_FAILURE_MESSAGE]
+    assert len(client.requests) == 1
+
+
+def test_answer_without_any_text_is_shown_and_kept_as_one_plain_sentence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    use_assistant(monkeypatch, ScriptedClient([]))
+    app = run_app()
+
+    press(app, EXPLAIN)
+
+    assert not app.exception
+    assert spoken(app) == [[assistant.DEFAULT_QUESTION], [assistant.NO_TEXT_MESSAGE]]
+    assert kept_turns(app) == [(assistant.DEFAULT_QUESTION, assistant.NO_TEXT_MESSAGE)]
+
+
+def test_results_that_cannot_be_sent_leave_one_plain_sentence_in_the_panel(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def not_json(_results: Any) -> str:
+        raise ValueError("the results must hold JSON values only")
+
+    monkeypatch.setattr(assistant, "resolve_api_key", lambda _root: FAKE_KEY)
+    monkeypatch.setattr(assistant, "build_context", not_json)
+
+    app = run_app()
+
+    assert not app.exception
+    assert not app.error
+    notes = [note.value for note in app.caption]
+    assert assistant.UNEXPECTED_FAILURE_MESSAGE in notes
+    assert not any("simulator reported" in note for note in notes)
+    assert EXPLAIN not in [button.label for button in app.button]
+    assert not app.chat_input
 
 
 @pytest.mark.usefixtures("app_modules")

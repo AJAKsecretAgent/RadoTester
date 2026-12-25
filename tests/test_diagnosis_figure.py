@@ -18,10 +18,15 @@ from matplotlib.text import Text
 from pydantic import ValidationError
 from sklearn.pipeline import make_pipeline
 
-from radotester.diagnose.evaluate import Calibration, Proportion, proportion
+from radotester.diagnose.answers import Abstention, ModelAnswers
+from radotester.diagnose.evaluate import (
+    Calibration,
+    GroupRule,
+    Proportion,
+    proportion,
+)
 from radotester.diagnose.model import Diagnoser, FittedModel
 from radotester.diagnose.study import (
-    Abstention,
     DiagnosisStudy,
     HeldOutScores,
     ModelScore,
@@ -97,18 +102,35 @@ def hand_study() -> DiagnosisStudy:
         0.2,
     )
     bins = np.linspace(0.05, 0.95, 10)
+    abstention = Abstention(0.6, share(90, 100), share(88, 90))
+    answers = ModelAnswers(
+        accuracy=share(80, 100),
+        group_accuracy=share(97, 100),
+        abstention=abstention,
+        unanswered=tuple(share(2, 20) for _ in KEYS),
+        no_fault_calls=share(19, 21),
+        no_fault_answers=share(18, 19),
+        right_member=(share(23, 40),),
+        epochs=12,
+    )
     return DiagnosisStudy(
         diagnoser=Diagnoser(model, KEYS, LABELS, GROUPS, 0.6),
         class_sources=SOURCES,
         set_sizes=(300, 100, 100),
         selection=Selection((0.7, 0.8), 0.8, 0.75),
-        scores=HeldOutScores(score, score, score, score),
+        scores=HeldOutScores(score, score, score, score, score),
+        logistic_iterations=(30, 90),
         confusion=CONFUSION,
         recall=tuple(share(int(CONFUSION[k, k]), 20) for k in range(5)),
         precision=tuple(share(int(CONFUSION[k, k]), 20) for k in range(5)),
         group_accuracy=share(97, 100),
         equivalences=(),
-        abstention=Abstention(0.6, share(90, 100), share(88, 90)),
+        controls=(),
+        group_rule=GroupRule((), None, 0.0),
+        probes=(),
+        abstention=abstention,
+        validation_abstention=abstention,
+        answers=answers,
         by_fraction=(share(24, 40), share(37, 40)),
         by_fraction_group=(share(36, 40), share(40, 40)),
         node_curve=curve,

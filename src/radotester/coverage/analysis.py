@@ -1,7 +1,7 @@
 """The coverage analysis from the configuration files to its results.
 
 Detection probabilities, the coverage matrix read from them and the dose
-that each fault leads to at its largest silent magnitude.
+that each fault leads to in the occurrences that pass every test.
 """
 
 from dataclasses import dataclass
@@ -58,13 +58,16 @@ class CoverageAnalysis:
     faults
         The faults studied, in the order of every result below.
     table
-        Detection probability of every fault at every magnitude of its grid
-        by every test.
+        How often every test fails for every fault at every magnitude of its
+        grid, and which paired trials pass the whole suite.
     matrix
-        Smallest detectable magnitude per fault and test, time to detection
-        in days and largest silent magnitude.
+        Smallest detectable magnitude per fault and test, or the highest
+        detection probability where the level is not reached, and time to
+        detection in days.
     slip_through
-        Effect on the dose of each fault at its largest silent magnitude.
+        Effect on the dose of each fault at the largest magnitude that no
+        single test detects, in the occurrences that pass all five tests
+        and in all occurrences.
     """
 
     faults: tuple[Fault, ...]
@@ -89,10 +92,11 @@ def coverage_analysis(
         target cannot be localised on a machine without a fault.
     """
     run = config.run_settings()
+    level = config.detection_level
     magnitudes = fault_magnitudes(study.faults, config.magnitude_steps)
-    table = detection_table(study, magnitudes, config.trial_count, run)
+    table = detection_table(study, magnitudes, config.trial_counts(), run)
     intervals = suite_intervals_days(study.program.config)
-    matrix = coverage_matrix(table, intervals, config.detection_level)
+    matrix = coverage_matrix(table, intervals, level, config.confidence_level)
     return CoverageAnalysis(
-        study.faults, table, matrix, slip_through(study, matrix, run)
+        study.faults, table, matrix, slip_through(study, table, level, run)
     )

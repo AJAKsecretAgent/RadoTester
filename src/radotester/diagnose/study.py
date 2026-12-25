@@ -5,13 +5,22 @@ the groups of classes, the abstention threshold, the ranking of the nodes) is
 chosen on the validation set; every reported number is measured on the test
 set, which no fit and no choice has seen. The study is determined by the root
 seed of its settings.
+
+A group holds the classes that the shipped network mistakes for each other.
+Accuracy "at group level" is therefore accuracy up to the pairs this network
+confuses; it is not a statement that the survey cannot separate them. Two
+further checks bear on that question and decide nothing: the comparison of
+noise-free signatures, which is necessary and not sufficient for two faults
+to be indistinguishable, and the gap probe of ``radotester.diagnose.probe``.
 """
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
 import numpy as np
 
+from radotester.diagnose.answers import Abstention, ModelAnswers, model_answers
 from radotester.diagnose.dataset import (
     NO_FAULT_CLASS,
     SET_COUNT,
@@ -19,21 +28,25 @@ from radotester.diagnose.dataset import (
     DataSource,
     DataSplits,
     data_source,
+    generate_set,
     generate_splits,
+    set_seeds,
 )
 from radotester.diagnose.evaluate import (
     Calibration,
+    GroupRule,
     Proportion,
     accuracy_by_fraction,
     balanced_accuracy,
     calibration,
     confusion_counts,
     group_index,
+    group_rule,
     precisions,
     proportion,
     recalls,
+    row_rates,
     share_correct,
-    top_group_confidence,
     top_two_correct,
 )
 from radotester.diagnose.model import (
@@ -44,7 +57,9 @@ from radotester.diagnose.model import (
     TrainingData,
     diagnoser_from_model,
     fit_models,
+    iteration_count,
     predict_probabilities,
+    train_diagnoser,
 )
 from radotester.diagnose.nodes import (
     farthest_point_order,
@@ -52,6 +67,7 @@ from radotester.diagnose.nodes import (
     node_importances,
     random_nodes,
 )
+from radotester.diagnose.probe import GroupProbe, group_probe
 from radotester.diagnose.settings import (
     DiagnosisConfig,
     DiagnosisSettings,
@@ -131,14 +147,58 @@ class HeldOutScores:
         The shipped network.
     other_stereo
         The same network with the other choice about the stereo gaps.
-    logistic, majority
-        The two baselines, on the features of the shipped network.
+    logistic
+        The logistic regression on the features of the shipped network. It is
+        linear in the numbers of a survey, so it cannot use a fault that
+        occurs with either sign: it explains why a linear model fails and is
+        no yardstick for the network.
+    logistic_absolute
+        The same regression given every number followed by its absolute
+        value: the simple non-linear baseline that the network is held
+        against.
+    majority
+        The majority class, on the same features: the chance level.
     """
 
     network: ModelScore
     other_stereo: ModelScore
     logistic: ModelScore
+    logistic_absolute: ModelScore
     majority: ModelScore
+
+
+@dataclass(frozen=True)
+class SignatureFit:
+    """The least-squares fit of some signatures by combinations of others.
+
+    Attributes
+    ----------
+    residual_mm
+        Root mean square of what is left of the target signatures after the
+        best linear combination of the basis signatures is removed.
+    signature_mm
+        Root mean square of the target signatures themselves.
+    singular_values
+        Singular values of the basis that the fit used, each divided by the
+        largest, in decreasing order. The fit drops those below the round-off
+        level of ``numpy.linalg.lstsq``. Values far below one that are still
+        used mark an ill-conditioned fit, whose small residual is bought with
+        large weights.
+    largest_weight
+        Largest absolute weight that the fit gave a basis signature.
+    """
+
+    residual_mm: float
+    signature_mm: float
+    singular_values: tuple[float, ...]
+    largest_weight: float
+
+    @property
+    def relative(self) -> float:
+        """The residual as a fraction of the signature, infinite for none."""
+        if self.signature_mm == 0.0:
+            return math.inf
+        return self.residual_mm / self.signature_mm
 
 
 @dataclass(frozen=True)
@@ -146,42 +206,23 @@ class Equivalence:
     """How well the signatures of one fault are built from those of another.
 
     A signature is the survey, free of noise, of an otherwise perfect machine
-    with the fault at its largest magnitude, occurring in one way.
+    with the fault at its largest magnitude, occurring in one way. A residual
+    near zero says that the signatures of ``target`` lie in the space spanned
+    by those of ``basis``. That is necessary for the two faults to be
+    indistinguishable and does not show it: the fit may combine signatures
+    with weights and signs that no single fault produces.
 
     Attributes
     ----------
     target, basis
         Class of the fault that is explained and of the fault that explains.
-    residual_mm
-        Root mean square of what is left of the signatures of ``target``
-        after the best linear combination of those of ``basis`` is removed.
-    signature_mm
-        Root mean square of the signatures of ``target`` themselves.
+    fit
+        The fit of the signatures of ``target`` by those of ``basis``.
     """
 
     target: int
     basis: int
-    residual_mm: float
-    signature_mm: float
-
-
-@dataclass(frozen=True)
-class Abstention:
-    """The answers given on the test set at the threshold of the validation set.
-
-    Attributes
-    ----------
-    threshold
-        Smallest group probability at which the classifier answers.
-    answered
-        Share of the test samples that were answered.
-    accuracy
-        Share of the answered samples whose group was the right one.
-    """
-
-    threshold: float
-    answered: Proportion
-    accuracy: Proportion
+    fit: SignatureFit
 
 
 @dataclass(frozen=True)
@@ -229,17 +270,35 @@ class DiagnosisStudy:
         Validation accuracies behind the choices.
     scores
         Test scores of the network and of the baselines.
+    logistic_iterations
+        Iterations that the solver of the logistic regression ran, on the
+        numbers and on the numbers with their absolute values.
     confusion
         Confusion matrix of the test set, rows the true class, shape
         (n_classes, n_classes), counts.
     recall, precision
         Per class, on the test set.
     group_accuracy
-        Share of the test samples whose group was the right one.
+        Share of the test samples whose group was the right one: accuracy up
+        to the classes that this network confuses.
     equivalences
         Signature comparison of every ordered pair of faults within a group.
+    controls
+        Signature comparison of the ordered pairs of faults of different
+        groups that are fitted at least as closely, relative to the
+        signature, as the worst-fitted pair within a group: pairs that pass
+        the same test although the network tells them apart.
+    group_rule
+        Confusion on the validation set of the pairs inside and across the
+        groups.
+    probes
+        Per group of several classes, the gap probe beside the network.
     abstention
         Answers given on the test set.
+    validation_abstention
+        Answers given on the validation set, on which the threshold was set.
+    answers
+        How the answers of the shipped network fall on the test set.
     by_fraction, by_fraction_group
         Test accuracy of the fault samples per bin of fault size, on the
         exact class and on the group.
@@ -256,12 +315,18 @@ class DiagnosisStudy:
     set_sizes: tuple[int, int, int]
     selection: Selection
     scores: HeldOutScores
+    logistic_iterations: tuple[int, int]
     confusion: FloatArray
     recall: tuple[Proportion, ...]
     precision: tuple[Proportion, ...]
     group_accuracy: Proportion
     equivalences: tuple[Equivalence, ...]
+    controls: tuple[Equivalence, ...]
+    group_rule: GroupRule
+    probes: tuple[GroupProbe, ...]
     abstention: Abstention
+    validation_abstention: Abstention
+    answers: ModelAnswers
     by_fraction: tuple[Proportion, ...]
     by_fraction_group: tuple[Proportion, ...]
     node_curve: NodeCurve
@@ -278,7 +343,15 @@ def study_generator(seed: int) -> np.random.Generator:
     """Return the generator of the draws of a study that belong to no data set.
 
     It is seeded by the child of the root seed that follows those of the
-    three data sets.
+    three data sets. Every call returns a new generator at the start of the
+    same stream. The study calls it three times: for the shuffle behind the
+    ranking of the nodes, for the random choices of nodes and for the ways the
+    faults of the signatures occur. Each of the three is a proper draw on its
+    own, and each reported number depends on one of them only, so no number
+    is biased by this; the three are not independent of each other, which
+    would matter only to a claim about their joint behaviour, and none is
+    made. The calls are left as they are because the reported numbers were
+    produced with them.
     """
     return np.random.default_rng(np.random.SeedSequence(seed).spawn(SET_COUNT + 1)[-1])
 
@@ -294,8 +367,9 @@ def _first_tasks(source: DataSource, config: DiagnosisConfig) -> list[FitTask]:
     """Return the fits that need no other: candidates, ablation and baselines.
 
     In this order: the network of every candidate, the selected candidate
-    with the other choice about the stereo gaps, the logistic regression and
-    the majority class.
+    with the other choice about the stereo gaps, the logistic regression, the
+    majority class and the logistic regression on absolute values. Every fit
+    is seeded by itself, so a further fit changes none of the others.
     """
     every_node = range(source.layout.node_count)
     stereo = config.survey.include_stereo
@@ -309,6 +383,7 @@ def _first_tasks(source: DataSource, config: DiagnosisConfig) -> list[FitTask]:
         FitTask(ModelKind.NETWORK, _columns(source, every_node, not stereo), selected),
         FitTask(ModelKind.LOGISTIC, shipped, selected),
         FitTask(ModelKind.MAJORITY, shipped, selected),
+        FitTask(ModelKind.LOGISTIC_ABSOLUTE, shipped, selected),
     ]
 
 
@@ -351,61 +426,66 @@ def fault_signatures(
     return np.array(rows)
 
 
-def signature_residual(
-    target_mm: FloatArray, basis_mm: FloatArray
-) -> tuple[float, float]:
-    """Return what a basis of signatures leaves of some target signatures, in mm.
+def signature_fit(target_mm: FloatArray, basis_mm: FloatArray) -> SignatureFit:
+    """Return the fit of some target signatures by a basis of signatures, in mm.
 
     Each row of ``target_mm`` is fitted in least squares by a linear
-    combination of the rows of ``basis_mm``.
-
-    Returns
-    -------
-    The root mean square of the residual of the fits and that of the target
-    rows themselves, over all their numbers.
+    combination of the rows of ``basis_mm``. Nothing is truncated beyond the
+    round-off level of ``numpy.linalg.lstsq``, so the fit also uses
+    directions of the basis that are many orders of magnitude weaker than
+    its strongest; the singular values and the largest weight returned show
+    when it did.
     """
-    weights = np.linalg.lstsq(basis_mm.T, target_mm.T, rcond=None)[0]
+    weights, _, rank, singular = np.linalg.lstsq(basis_mm.T, target_mm.T, rcond=None)
     residual_mm = target_mm - weights.T @ basis_mm
-    return (
+    used = singular[:rank]
+    return SignatureFit(
         float(np.sqrt(np.mean(np.square(residual_mm)))),
         float(np.sqrt(np.mean(np.square(target_mm)))),
+        tuple(float(value) for value in used / used[:1]),
+        float(np.max(np.abs(weights), initial=0.0)),
     )
 
 
-def group_equivalences(
+def signature_comparison(
     source: DataSource, diagnoser: Diagnoser, config: DiagnosisConfig
-) -> tuple[Equivalence, ...]:
-    """Return the signature comparison of every ordered pair within a group.
+) -> tuple[tuple[Equivalence, ...], tuple[Equivalence, ...]]:
+    """Return the signature comparison within the groups, and its controls.
 
     The signatures hold the columns that the classifier reads. Every fault
     is drawn ``config.evaluation.signature_draw_count`` times from the
-    generator of the study.
+    generator of the study, the faults of the groups first.
+
+    Returns
+    -------
+    The fit of every ordered pair of faults within a group; then, in class
+    order, the fit of every ordered pair of faults of different groups whose
+    residual, relative to the signature, is no larger than the largest
+    relative residual within a group. The second list is empty when there is
+    no group of several classes.
     """
     rng = study_generator(config.seed)
     count = config.evaluation.signature_draw_count
     columns = diagnoser.model.columns
     grouped = [k for group in diagnoser.groups if len(group) > 1 for k in group]
-    signatures = {
-        k: fault_signatures(source, k, count, rng)[:, columns] for k in grouped
-    }
+    faults = range(NO_FAULT_CLASS + 1, len(diagnoser.class_keys))
+    drawn = [*grouped, *(k for k in faults if k not in grouped)]
+    signatures = {k: fault_signatures(source, k, count, rng)[:, columns] for k in drawn}
     of_class = group_index(diagnoser.groups)
-    return tuple(
-        Equivalence(
-            target, basis, *signature_residual(signatures[target], signatures[basis])
-        )
-        for target in grouped
-        for basis in grouped
-        if target != basis and of_class[target] == of_class[basis]
-    )
-
-
-def _abstention(
-    diagnoser: Diagnoser, probabilities: FloatArray, group_correct: BoolArray
-) -> tuple[BoolArray, BoolArray]:
-    """Return which test samples are answered and which of those answers are right."""
-    confidence = top_group_confidence(probabilities, diagnoser.groups)
-    answered: BoolArray = confidence >= diagnoser.threshold
-    return answered, group_correct[answered]
+    fits = [
+        Equivalence(target, basis, signature_fit(signatures[target], signatures[basis]))
+        for target in drawn
+        for basis in drawn
+        if target != basis
+    ]
+    within = tuple(fit for fit in fits if of_class[fit.target] == of_class[fit.basis])
+    worst = max((pair.fit.relative for pair in within), default=-math.inf)
+    across = [
+        pair
+        for pair in fits
+        if of_class[pair.target] != of_class[pair.basis] and pair.fit.relative <= worst
+    ]
+    return within, tuple(sorted(across, key=lambda pair: (pair.target, pair.basis)))
 
 
 @dataclass(frozen=True, eq=False)
@@ -512,6 +592,7 @@ class _Fitted:
     other_stereo: FittedModel
     logistic: FittedModel
     majority: FittedModel
+    logistic_absolute: FittedModel
     candidates: tuple[FittedModel, ...]
 
 
@@ -550,14 +631,32 @@ def diagnosis_study(
     models = fit_models(data, _first_tasks(source, config), config.data.worker_count)
     candidate_count = len(config.model.candidates)
     shipped = models[config.model.selected]
-    other, logistic, majority = models[candidate_count:]
+    other, logistic, majority, absolute = models[candidate_count:]
     diagnoser = diagnoser_from_model(shipped, source, splits.validation, config)
+    candidates = tuple(models[:candidate_count])
     return _measure(
         source,
         splits,
-        _Fitted(diagnoser, other, logistic, majority, tuple(models[:candidate_count])),
+        _Fitted(diagnoser, other, logistic, majority, absolute, candidates),
         settings,
     )
+
+
+def _validation_record(
+    diagnoser: Diagnoser, validation: DataSet, confidence_level: float
+) -> tuple[GroupRule, Abstention]:
+    """Return what the groups and the threshold of ``diagnoser`` were set on.
+
+    The confusion of the pairs of classes on the validation set, and the
+    answers given there at the threshold.
+    """
+    probabilities = predict_probabilities(diagnoser.model, validation.features_mm)
+    predicted = np.argmax(probabilities, axis=1)
+    counts = confusion_counts(validation.labels, predicted, len(diagnoser.class_keys))
+    answers = model_answers(
+        diagnoser, validation.labels, probabilities, confidence_level
+    )
+    return group_rule(row_rates(counts), diagnoser.groups), answers.abstention
 
 
 def _measure(
@@ -573,7 +672,12 @@ def _measure(
     of_class = group_index(diagnoser.groups)
     group_correct: BoolArray = of_class[predicted] == of_class[test.labels]
     counts = confusion_counts(test.labels, predicted, len(source.class_keys))
-    answered, answers = _abstention(diagnoser, probabilities, group_correct)
+    answers = model_answers(diagnoser, test.labels, probabilities, level)
+    rule, validation_abstention = _validation_record(
+        diagnoser, splits.validation, level
+    )
+    equivalences, controls = signature_comparison(source, diagnoser, config)
+    probe_settings = (config.model.random_state, level)
     faulted = test.labels != NO_FAULT_CLASS
     edges = config.evaluation.fraction_bin_edges
     network = score_model(diagnoser.model, test, level)
@@ -590,18 +694,34 @@ def _measure(
             network,
             score_model(fitted.other_stereo, test, level),
             score_model(fitted.logistic, test, level),
+            score_model(fitted.logistic_absolute, test, level),
             score_model(fitted.majority, test, level),
+        ),
+        logistic_iterations=(
+            iteration_count(fitted.logistic),
+            iteration_count(fitted.logistic_absolute),
         ),
         confusion=counts.astype(np.float64),
         recall=recalls(counts, level),
         precision=precisions(counts, level),
-        group_accuracy=share_correct(group_correct, level),
-        equivalences=group_equivalences(source, diagnoser, config),
-        abstention=Abstention(
-            diagnoser.threshold,
-            share_correct(answered, level),
-            share_correct(answers, level),
+        group_accuracy=answers.group_accuracy,
+        equivalences=equivalences,
+        controls=controls,
+        group_rule=rule,
+        probes=tuple(
+            group_probe(
+                (splits.train, test),
+                group,
+                source.layout,
+                probabilities,
+                probe_settings,
+            )
+            for group in diagnoser.groups
+            if len(group) > 1
         ),
+        abstention=answers.abstention,
+        validation_abstention=validation_abstention,
+        answers=answers,
         by_fraction=accuracy_by_fraction(
             correct[faulted], test.fractions[faulted], edges, level
         ),
@@ -614,5 +734,67 @@ def _measure(
             np.max(probabilities, axis=1),
             correct,
             config.evaluation.calibration_bin_count,
+        ),
+    )
+
+
+@dataclass(frozen=True)
+class InteractiveModel:
+    """The model that the dashboard trains, scored on the test set of the study.
+
+    Attributes
+    ----------
+    class_keys
+        Short name of every class, 'no fault' first.
+    groups
+        The groups that this model was given by its own validation set.
+    set_sizes
+        Number of samples of its training and validation set, and of the
+        test set of the study that it is scored on.
+    answers
+        How its answers fall on that test set.
+    """
+
+    class_keys: tuple[str, ...]
+    groups: tuple[tuple[int, ...], ...]
+    set_sizes: tuple[int, int, int]
+    answers: ModelAnswers
+
+
+def interactive_model(
+    simulator: Simulator, settings: DiagnosisSettings
+) -> InteractiveModel:
+    """Return the evaluation of the model that the dashboard trains at start-up.
+
+    The model is the one ``train_diagnoser`` returns: the selected network
+    fitted on the interactive sizes of ``settings``, with its own groups and
+    threshold. It is scored on the test set of ``diagnosis_study``, which is
+    drawn again from the same seed and which that model has never seen.
+
+    Raises
+    ------
+    ValueError
+        If a survey cannot be made, as ``radotester.diagnose.dataset`` states.
+    """
+    config = settings.config
+    source = data_source(simulator, settings)
+    diagnoser = train_diagnoser(simulator, settings)
+    test_seed = set_seeds(config.seed)[-1]
+    test = generate_set(
+        source, test_seed, config.data.full.test_per_class, settings.run
+    )
+    probabilities = predict_probabilities(diagnoser.model, test.features_mm)
+    class_count = len(source.class_keys)
+    sizes = config.data.interactive
+    return InteractiveModel(
+        diagnoser.class_keys,
+        diagnoser.groups,
+        (
+            class_count * sizes.train_per_class,
+            class_count * sizes.validation_per_class,
+            len(test),
+        ),
+        model_answers(
+            diagnoser, test.labels, probabilities, config.evaluation.confidence_level
         ),
     )

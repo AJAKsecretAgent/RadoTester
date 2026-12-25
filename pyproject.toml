@@ -8,19 +8,19 @@ license-files = ["LICENSE"]
 authors = [{ name = "Ajay Vinjamuri" }]
 requires-python = ">=3.11"
 dependencies = [
-    # Beyond the brief's list: the optional plain-language assistant of the
+    # Beyond the core dependency list: the optional plain-language assistant of the
     # dashboard calls the Claude API through the official SDK.
     "anthropic>=2.25.0",
     "matplotlib>=3.11.2",
     "mujoco>=4.2.0",
     "numpy>=2.4.6",
-    # Beyond the brief's list: writes the animated GIF of the node sequence.
+    # Beyond the core dependency list: writes the animated GIF of the node sequence.
     # Already installed as a requirement of Matplotlib.
     "pillow>=13.0.0",
     "pydantic>=2.14.4",
     "pyyaml>=6.0.5",
     "salib>=1.6.0",
-    # Beyond the brief's list: the fault classifier of radotester.diagnose.
+    # Beyond the core dependency list: the fault classifier of radotester.diagnose.
     "scikit-learn>=1.9.1",
     "scipy>=1.17.1",
     "streamlit>=1.69.0",

@@ -4,7 +4,11 @@
 # errors.yaml and the faults, with their largest magnitudes, from faults.yaml.
 
 # Root of all randomness of the classifier: the data sets, the random node
-# choices and the signature draws descend from it.
+# choices and the signature draws descend from it. The shuffle behind the
+# node ranking, the random node choices and the signature draws each start
+# at the beginning of one and the same stream below this seed, so they are
+# not independent of each other; each is a proper draw on its own and every
+# reported number depends on one of them only (see docs/model_card.md).
 # Source: chosen for this project and fixed before any result under it
 # existed. The study was developed under the root seed 20261224; the protocol
 # was then frozen and the whole study repeated once under this new seed, so
@@ -85,11 +89,15 @@ model:
   patience: 10
   early_stopping_fraction: 0.1
 
-  # Iteration limit of the logistic regression baseline.
-  # Source: chosen for this project; ten times scikit-learn's default.
+  # Iteration limit of each of the two logistic regression baselines: the
+  # one on the numbers of a survey and the one on those numbers and their
+  # absolute values.
+  # Source: chosen for this project; ten times scikit-learn's default. Both
+  # fits of the reported study stop before it (see docs/model_card.md).
   logistic_max_iter: 1000
 
-  # Seed of every fit.
+  # Seed of every fit, and of the gap probe that checks whether the classes
+  # of a group can be separated from the stereo gaps.
   # Source: chosen for this project.
   random_state: 0
 
@@ -100,7 +108,9 @@ evaluation:
 
   # Two classes are merged into one group when more than this share of the
   # validation samples of the pair are called the other class of the pair
-  # (the mean of the two rates of the row-normalised confusion matrix).
+  # (the mean of the two rates of the row-normalised confusion matrix). A
+  # group is therefore a pair that the shipped network confuses; the rule
+  # does not test whether a survey could separate the two.
   # Source: chosen for this project.
   group_confusion_level: 0.15
 
@@ -130,7 +140,8 @@ evaluation:
   # Source: the usual ten bins of equal width.
   calibration_bin_count: 10
 
-  # Ways each fault of a group is drawn to compare noise-free signatures.
+  # Ways each fault is drawn to compare noise-free signatures: the faults of
+  # the groups, and every other fault for the control pairs across groups.
   # Source: chosen for this project; more than the six numbers that describe
   # the most general fault of the catalogue with a free direction.
   signature_draw_count: 24

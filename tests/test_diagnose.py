@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 from pydantic import ValidationError
 
+from radotester.diagnose.answers import ModelAnswers, model_answers
 from radotester.diagnose.dataset import (
     NO_FAULT_KEY,
     DataSet,
@@ -30,13 +31,16 @@ from radotester.diagnose.evaluate import (
     calibration,
     confusion_counts,
     group_index,
+    group_rule,
     merge_groups,
+    mutual_confusion,
     precisions,
     recalls,
     row_rates,
     top_group_confidence,
     top_two_correct,
     wilson_interval,
+    within_group,
 )
 from radotester.diagnose.model import (
     Diagnoser,
@@ -46,9 +50,11 @@ from radotester.diagnose.model import (
     diagnose,
     diagnoser_from_model,
     fit_model,
+    iteration_count,
     predict_probabilities,
     shipped_columns,
     train_diagnoser,
+    with_absolute_values,
 )
 from radotester.diagnose.nodes import (
     farthest_point_order,
@@ -56,7 +62,8 @@ from radotester.diagnose.nodes import (
     node_importances,
     random_nodes,
 )
-from radotester.diagnose.report import study_summary
+from radotester.diagnose.probe import gap_pattern, group_probe
+from radotester.diagnose.report import interactive_summary, study_summary
 from radotester.diagnose.settings import (
     DiagnosisConfig,
     DiagnosisSettings,
@@ -65,9 +72,11 @@ from radotester.diagnose.settings import (
 )
 from radotester.diagnose.study import (
     DiagnosisStudy,
+    InteractiveModel,
     diagnosis_study,
     fault_signatures,
-    signature_residual,
+    interactive_model,
+    signature_fit,
     study_generator,
 )
 from radotester.diagnose.survey import (
@@ -398,10 +407,37 @@ def test_scaler_is_fitted_on_the_training_rows_alone(
 
     model = fit_model(data, task)
 
-    scaler = model.pipeline.steps[0][1]
+    # The scaler is the step before the classifier; the regression on
+    # absolute values gives it every number followed by its absolute value.
+    scaler = model.pipeline.steps[-2][1]
     expected = data.train.features_mm[:, columns].mean(axis=0)
-    assert np.allclose(scaler.mean_, expected, rtol=0.0, atol=ROUND_OFF)
+    assert np.allclose(scaler.mean_[: len(columns)], expected, rtol=0.0, atol=ROUND_OFF)
     assert scaler.n_samples_seen_ == len(data.train)
+
+
+def test_regression_on_absolute_values_reads_each_number_and_its_size(
+    source: DataSource, settings: DiagnosisSettings
+) -> None:
+    rows = np.array([[1.5, -2.0, 0.0], [-0.5, 4.0, -3.0]])
+    data = a_training_set(source, settings)
+    columns = shipped_columns(source, settings.config)
+    candidate = settings.config.model.candidates[0]
+
+    doubled = with_absolute_values(rows)
+    model = fit_model(data, FitTask(ModelKind.LOGISTIC_ABSOLUTE, columns, candidate))
+    linear = fit_model(data, FitTask(ModelKind.LOGISTIC, columns, candidate))
+
+    assert doubled.tolist() == [
+        [1.5, -2.0, 0.0, 1.5, 2.0, 0.0],
+        [-0.5, 4.0, -3.0, 0.5, 4.0, 3.0],
+    ]
+    scaler = model.pipeline.steps[-2][1]
+    sizes = np.abs(data.train.features_mm[:, columns]).mean(axis=0)
+    assert np.allclose(scaler.mean_[len(columns) :], sizes, rtol=0.0, atol=ROUND_OFF)
+    assert model.pipeline.steps[-1][1].coef_.shape == (CLASS_COUNT, 2 * len(columns))
+    assert linear.pipeline.steps[-1][1].coef_.shape == (CLASS_COUNT, len(columns))
+    table = predict_probabilities(model, data.train.features_mm)
+    assert np.allclose(table.sum(axis=1), 1.0, rtol=0.0, atol=1e-9)
 
 
 def test_fitted_model_does_not_depend_on_the_test_set(
@@ -525,6 +561,8 @@ def test_train_diagnoser_fits_the_selected_network_on_the_interactive_sizes(
     ):
         assert np.array_equal(own, their)
     assert trained.threshold == diagnoser.threshold
+    assert iteration_count(trained.model) == trained.pipeline.steps[1][1].n_iter_
+    assert 1 <= iteration_count(trained.model) <= settings.config.model.max_iter
 
 
 # --- The metrics ------------------------------------------------------------------
@@ -590,6 +628,105 @@ def test_two_classes_both_called_by_the_name_of_one_are_merged() -> None:
     rates = np.array([[1.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
 
     assert merge_groups(rates, 0.15) == ((0, 1), (2,))
+
+
+def test_group_rule_reports_the_pairs_inside_and_the_largest_across_groups() -> None:
+    rates = np.array(
+        [
+            [0.9, 0.0, 0.0, 0.1],
+            [0.2, 0.5, 0.3, 0.0],
+            [0.0, 0.4, 0.6, 0.0],
+            [0.06, 0.0, 0.0, 0.94],
+        ]
+    )
+    groups = ((0,), (1, 2), (3,))
+
+    rule = group_rule(rates, groups)
+
+    assert mutual_confusion(rates)[1, 2] == pytest.approx(0.35, rel=0.0, abs=ROUND_OFF)
+    assert [(pair.first, pair.second) for pair in rule.grouped] == [(1, 2)]
+    assert (rule.grouped[0].forward, rule.grouped[0].backward) == (0.3, 0.4)
+    assert rule.grouped[0].mean == pytest.approx(0.35, rel=0.0, abs=ROUND_OFF)
+    # Across groups, classes 0 and 1 exchange 0.0 and 0.2 and classes 0 and 3
+    # exchange 0.1 and 0.06: the first pair has the larger mean and holds
+    # the largest single rate.
+    assert rule.largest_other is not None
+    assert (rule.largest_other.first, rule.largest_other.second) == (0, 1)
+    assert rule.largest_other.mean == pytest.approx(0.1, rel=0.0, abs=ROUND_OFF)
+    assert rule.largest_other_rate == 0.2
+
+
+def test_group_rule_of_one_group_of_every_class_has_no_pair_across() -> None:
+    rule = group_rule(np.array([[0.5, 0.5], [0.5, 0.5]]), ((0, 1),))
+
+    assert len(rule.grouped) == 1
+    assert rule.largest_other is None
+    assert rule.largest_other_rate == 0.0
+
+
+def test_right_member_counts_only_the_samples_called_a_class_of_the_group() -> None:
+    labels = np.array([1, 1, 1, 2, 2, 2, 0, 3])
+    called = np.array([1, 2, 0, 2, 2, 1, 1, 3])
+
+    # Of the six samples of classes 1 and 2, five are called 1 or 2; three of
+    # those by their own name. The sample of class 0 called 1 does not count.
+    assert within_group(labels, called, (1, 2)).tolist() == [
+        True,
+        False,
+        True,
+        True,
+        False,
+    ]
+    assert within_group(labels, called, (3,)).tolist() == [True]
+
+
+def test_model_answers_count_the_answers_of_a_hand_example(
+    diagnoser: Diagnoser,
+) -> None:
+    grouped = replace(diagnoser, groups=((0,), (1, 2), *((k,) for k in range(3, 18))))
+    strict = replace(grouped, threshold=0.75)
+    labels = np.array([0, 0, 1, 1, 2, 2, 3])
+    table = np.zeros((7, CLASS_COUNT))
+    # Per sample: the class called and its probability, then a second class.
+    calls = [(0, 0.9, 3), (1, 0.6, 2), (1, 0.5, 2), (2, 0.7, 1), (2, 0.8, 0)]
+    calls += [(0, 0.8, 2), (0, 0.7, 3)]
+    for row, (first, share, second) in enumerate(calls):
+        table[row, first] = share
+        table[row, second] = 1.0 - share
+
+    answers = model_answers(strict, labels, table, 0.95)
+
+    # Called: 0, 1, 1, 2, 2, 0, 0. Group confidences: 0.9, 1.0, 1.0, 1.0, 0.8,
+    # 0.8 and 0.7, so only the last sample is not answered.
+    assert (answers.accuracy.successes, answers.accuracy.total) == (3, 7)
+    assert (answers.group_accuracy.successes, answers.group_accuracy.total) == (4, 7)
+    assert answers.abstention.threshold == 0.75
+    assert (
+        answers.abstention.answered.successes,
+        answers.abstention.answered.total,
+    ) == (
+        6,
+        7,
+    )
+    assert (
+        answers.abstention.accuracy.successes,
+        answers.abstention.accuracy.total,
+    ) == (
+        4,
+        6,
+    )
+    unanswered = [(value.successes, value.total) for value in answers.unanswered]
+    assert unanswered[:4] == [(0, 2), (0, 2), (0, 2), (1, 1)]
+    assert unanswered[4:] == [(0, 0)] * (CLASS_COUNT - 4)
+    assert (answers.no_fault_calls.successes, answers.no_fault_calls.total) == (1, 3)
+    assert (answers.no_fault_answers.successes, answers.no_fault_answers.total) == (
+        1,
+        2,
+    )
+    assert [(value.successes, value.total) for value in answers.right_member] == [
+        (2, 3)
+    ]
+    assert answers.epochs == iteration_count(diagnoser.model)
 
 
 def test_group_confidence_sums_the_group_of_the_most_probable_class() -> None:
@@ -711,12 +848,102 @@ def test_registration_bias_and_a_shift_of_both_imagers_have_the_same_signatures(
     both = fault_signatures(source, keys.index("imager_shift_both"), 6, rng)
     joint = fault_signatures(source, keys.index("encoder_offset_joint_2"), 6, rng)
 
-    residual_mm, signature_mm = signature_residual(both, bias)
-    other_mm, _ = signature_residual(joint, bias)
+    fit = signature_fit(both, bias)
+    other = signature_fit(joint, bias)
 
-    assert signature_mm > 0.5
-    assert residual_mm < MISS_ROUND_OFF_MM
-    assert other_mm > 0.5
+    assert fit.signature_mm > 0.5
+    assert fit.residual_mm < MISS_ROUND_OFF_MM
+    assert fit.relative == fit.residual_mm / fit.signature_mm
+    assert other.residual_mm > 0.5
+
+
+def test_signature_fit_states_the_directions_it_used_and_its_largest_weight() -> None:
+    basis = np.array([[1.0, 0.0, 0.0], [0.0, 1e-6, 0.0]])
+    target = np.array([[2.0, 3e-3, 0.0], [0.0, 0.0, 1.0]])
+
+    fit = signature_fit(target, basis)
+    none = signature_fit(target, np.zeros((2, 3)))
+
+    # The first target is twice the first basis row and 3000 times the weak
+    # second one; the second target is out of reach of the basis.
+    assert fit.singular_values == pytest.approx((1.0, 1e-6), rel=0.0, abs=ROUND_OFF)
+    assert fit.largest_weight == pytest.approx(3000.0, rel=0.0, abs=1e-6)
+    assert fit.residual_mm == pytest.approx(np.sqrt(1.0 / 6.0), rel=0.0, abs=1e-9)
+    assert none.singular_values == ()
+    assert none.largest_weight == 0.0
+    assert none.residual_mm == none.signature_mm
+    assert signature_fit(np.zeros((1, 3)), basis).relative == np.inf
+
+
+def test_controls_are_pairs_across_groups_fitted_as_closely_as_a_grouped_pair(
+    study: DiagnosisStudy,
+) -> None:
+    of_class = group_index(study.diagnoser.groups)
+    within = [pair.fit.relative for pair in study.equivalences]
+
+    for pair in study.equivalences:
+        assert of_class[pair.target] == of_class[pair.basis]
+    for pair in study.controls:
+        assert of_class[pair.target] != of_class[pair.basis]
+        assert pair.fit.relative <= max(within)
+    order = [(pair.target, pair.basis) for pair in study.controls]
+    assert order == sorted(order)
+    assert within or not study.controls
+
+
+# --- The gap probe ----------------------------------------------------------------
+
+
+def a_gap_set(patterns: dict[int, tuple[float, ...]], per_class: int) -> DataSet:
+    """Return surveys of two nodes whose four stereo gaps follow ``patterns``.
+
+    Every class has its own pattern of gaps, in mm; each survey adds an
+    offset of its own to all four gaps, and its node numbers are zero.
+    """
+    layout = FeatureLayout(2, 4)
+    labels = np.repeat(sorted(patterns), per_class)
+    rows = np.zeros((len(labels), layout.size))
+    offsets = np.linspace(-5.0, 5.0, len(labels))
+    for row, label in enumerate(labels):
+        rows[row, -4:] = np.array(patterns[int(label)]) + offsets[row]
+    keys = tuple((0, row, 0) for row in range(len(labels)))
+    return DataSet(rows, labels, np.zeros(len(labels)), keys)
+
+
+def test_gap_pattern_is_the_gaps_less_their_mean() -> None:
+    layout = FeatureLayout(2, 4)
+    rows = np.zeros((1, layout.size))
+    rows[0, :8] = 7.0
+    rows[0, 8:] = [1.0, 2.0, 3.0, 6.0]
+
+    assert gap_pattern(rows, layout).tolist() == [[-2.0, -1.0, 0.0, 3.0]]
+
+
+def test_gap_probe_names_classes_whose_gap_patterns_differ() -> None:
+    patterns = {
+        1: (0.3, -0.3, 0.3, -0.3),
+        2: (-0.3, 0.3, -0.3, 0.3),
+        3: (0.0, 0.0, 0.0, 0.0),
+    }
+    train, test = a_gap_set(patterns, 40), a_gap_set(patterns, 10)
+    table = np.zeros((len(test), 4))
+    # The network finds class 2 the more probable of the two for every survey.
+    table[:, 1], table[:, 2], table[:, 3] = 0.2, 0.3, 0.5
+
+    probe = group_probe((train, test), (1, 2), FeatureLayout(2, 4), table, (0, 0.95))
+
+    assert probe.group == (1, 2)
+    assert (probe.probe.successes, probe.probe.total) == (20, 20)
+    assert (probe.network.successes, probe.network.total) == (10, 20)
+
+
+def test_study_probes_every_group_of_several_classes(study: DiagnosisStudy) -> None:
+    several = [group for group in study.diagnoser.groups if len(group) > 1]
+
+    assert [probe.group for probe in study.probes] == several
+    for probe in study.probes:
+        total = 2 * len(probe.group)
+        assert probe.probe.total == probe.network.total == total
 
 
 def test_no_fault_has_a_signature_of_zero(source: DataSource) -> None:
@@ -747,7 +974,9 @@ def test_study_reports_the_sizes_and_one_value_per_class_bin_and_node_count(
     assert sorted(study.ranked_nodes) == list(range(node_count))
 
 
-def test_study_scores_agree_with_its_confusion_matrix(study: DiagnosisStudy) -> None:
+def test_study_scores_agree_with_its_confusion_matrix(
+    study: DiagnosisStudy, settings: DiagnosisSettings
+) -> None:
     accuracy = study.scores.network.accuracy
 
     assert accuracy.successes == np.trace(study.confusion)
@@ -760,6 +989,75 @@ def test_study_scores_agree_with_its_confusion_matrix(study: DiagnosisStudy) -> 
     assert study.scores.network.top_two.successes >= accuracy.successes
     assert study.abstention.answered.total == study.set_sizes[2]
     assert study.abstention.accuracy.total == study.abstention.answered.successes
+    assert study.scores.logistic_absolute.accuracy.total == study.set_sizes[2]
+    limit = settings.config.model.logistic_max_iter
+    assert all(1 <= count <= limit for count in study.logistic_iterations)
+
+
+def answer_counts(answers: ModelAnswers) -> list[tuple[int, int]]:
+    """Return the two counts of every proportion of ``answers``.
+
+    The last is that of the 'no fault' calls. Counts are compared because a
+    proportion without a trial has an interval that is not a number, which
+    never equals itself.
+    """
+    shares = [
+        answers.accuracy,
+        answers.group_accuracy,
+        answers.abstention.answered,
+        answers.abstention.accuracy,
+        *answers.unanswered,
+        *answers.right_member,
+        answers.no_fault_answers,
+        answers.no_fault_calls,
+    ]
+    return [(value.successes, value.total) for value in shares]
+
+
+def test_answers_of_the_study_agree_with_its_other_numbers(
+    study: DiagnosisStudy,
+) -> None:
+    answers = study.answers
+
+    assert answers.accuracy == study.scores.network.accuracy
+    assert answers.group_accuracy == study.group_accuracy
+    assert answers.abstention == study.abstention
+    assert answer_counts(answers)[-1] == (
+        study.precision[0].successes,
+        study.precision[0].total,
+    )
+    assert len(answers.unanswered) == CLASS_COUNT
+    assert all(value.total == 2 for value in answers.unanswered)
+    unanswered = sum(value.successes for value in answers.unanswered)
+    assert unanswered == study.set_sizes[2] - study.abstention.answered.successes
+    assert study.validation_abstention.threshold == study.abstention.threshold
+    assert study.validation_abstention.answered.total == study.set_sizes[1]
+    of_class = group_index(study.diagnoser.groups)
+    for pair in study.group_rule.grouped:
+        assert of_class[pair.first] == of_class[pair.second]
+
+
+def test_interactive_model_is_the_dashboard_model_scored_on_the_test_set(
+    simulator: Simulator, settings: DiagnosisSettings, study: DiagnosisStudy
+) -> None:
+    # The tiny settings give the interactive model the sizes of the study, so
+    # it is the network of the study and must answer its test set alike.
+    model = interactive_model(simulator, settings)
+
+    assert isinstance(model, InteractiveModel)
+    assert model.set_sizes == study.set_sizes
+    assert model.class_keys == study.diagnoser.class_keys
+    assert model.groups == study.diagnoser.groups
+    assert answer_counts(model.answers) == answer_counts(study.answers)
+    assert model.answers.abstention.threshold == study.abstention.threshold
+    assert model.answers.epochs == study.answers.epochs
+    lines = interactive_summary(model).splitlines()
+    assert lines[0] == (
+        "interactive model: 108 training and 54 validation samples, scored on "
+        "the 36 test samples"
+    )
+    assert all(line.startswith("interactive model") for line in lines)
+    assert sum(", unanswered of " in line for line in lines) == CLASS_COUNT
 
 
 def test_random_node_draws_bracket_their_mean(study: DiagnosisStudy) -> None:
@@ -783,6 +1081,24 @@ def test_summary_states_the_sizes_the_accuracy_and_every_class(
         assert sum(line.startswith(f"{key}: recall") for line in lines) == 1
     assert sum(" nodes: even " in line for line in lines) == 3
     assert sum(line.startswith("fault size bin") for line in lines) == 4
+    # The regression on absolute values follows the linear one, and the lines
+    # behind the text of the card follow the tables.
+    names = [line.split(":")[0] for line in lines]
+    linear = names.index("logistic regression")
+    assert names[linear + 1] == (
+        "logistic regression on the numbers and their absolute values"
+    )
+    assert sum(line.startswith("network, unanswered of ") for line in lines) == 18
+    assert sum(line.startswith("fit of ") for line in lines) == len(study.equivalences)
+    assert sum(line.startswith("gap probe within ") for line in lines) == len(
+        study.probes
+    )
+    assert sum(line.startswith("calibration bin ") for line in lines) == int(
+        np.count_nonzero(study.calibration.counts)
+    )
+    assert sum(line.startswith("validation at the threshold") for line in lines) == 1
+    assert sum(line.startswith("iterations of the logistic") for line in lines) == 1
+    assert sum(line.startswith("called no_fault with a fault") for line in lines) == 1
 
 
 # --- The configuration ------------------------------------------------------------

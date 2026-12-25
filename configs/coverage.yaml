@@ -6,32 +6,62 @@
 # tolerances and their intervals those of qa_tolerances.yaml, and the machine
 # the faults are put on sits at the error budget of errors.yaml.
 run:
-  # Trials behind every detection probability. Each trial has its own
-  # machine drawn from the error budget, its own noise and its own way each
-  # fault occurs (direction, sign, camera, link); one trial is used for every
-  # fault and every magnitude.
-  # Source: chosen so that the whole analysis runs in about four minutes on
-  # the 10 cores of the machine the figures are built on. With 100 trials a
-  # probability near the detection level is known to about +/- 0.04 (two
-  # standard errors), so a smallest detectable magnitude can be off by one
-  # step of the grid where the probability rises slowly.
-  trial_count: 100
+  # Paired trials: all five tests are run on the same machine with the same
+  # noise, so that it is known which occurrences of a fault pass the whole
+  # suite. Each trial has its own machine drawn from the error budget, its
+  # own noise and its own way each fault occurs (direction, sign, camera,
+  # link); one trial is used for every fault and every magnitude. These are
+  # the trials behind the two film tests (end-to-end test and delivery QA).
+  # Source: chosen for the run time. A paired trial took about 2.5 s of wall
+  # time with ten workers on the 10 cores of the machine the figures are built
+  # on (measured for this project while other jobs were running), so 100 of
+  # them take about four minutes.
+  # Precision: with 100 trials the 95 % Wilson interval of a fraction of 0.95
+  # runs from 0.89 to 0.98. Only a test that fails in all 100 trials is
+  # shown to reach the detection level (interval from 0.963), and only one
+  # that fails in 90 or fewer is shown to stay below it. Where the
+  # probability rises slowly with the magnitude, a smallest detectable
+  # magnitude read from 100 trials can therefore be off by two steps of the
+  # grid or more; the coverage matrix marks such entries as undecided.
+  paired_trial_count: 100
+
+  # Trials behind the three tests that need no film (ball-target check, laser
+  # coincidence and path verification), the paired ones included: trials 100
+  # to 499 run these three tests alone.
+  # Source: chosen for the run time. A trial of these three tests took about
+  # 0.14 s of wall time with ten workers on the same machine, measured
+  # together with the paired trials, so the 400 further trials add about one
+  # minute, a fifth of the run.
+  # Precision: with 500 trials the 95 % Wilson interval of a fraction of 0.95
+  # runs from 0.927 to 0.966. A test is shown to reach the detection level
+  # from 485 failures of 500 (0.970) and to stay below it up to 465 (0.930);
+  # between the two the entry is marked as undecided. A count of zero bounds
+  # a rate by 0.8 %, against 3.7 % for zero of 100.
+  film_free_trial_count: 500
 
   # Evenly spaced steps of each fault's grid of magnitudes, from zero (always
   # part of the grid) up to the fault's largest magnitude of interest in
-  # faults.yaml. A smallest detectable magnitude is known to one step: a
-  # tenth of the range.
-  # Source: chosen with the trial count for the run time above.
+  # faults.yaml. A smallest detectable magnitude is read on this grid, so it
+  # is known to one step, a tenth of the range, at best; the trial counts
+  # above say when it is known less well.
+  # Source: chosen with the trial counts for the run time above.
   magnitude_steps: 10
 
   # A test detects a fault at a magnitude when it fails in at least this
-  # fraction of the trials.
+  # fraction of its trials.
   # Source: this project's choice; no standard is cited for it.
   # TODO(verify): no published detection level for QA coverage was looked for.
   detection_level: 0.95
 
+  # Confidence level of the Wilson score interval of a fraction of trials. An
+  # entry of the coverage matrix is marked as undecided when this interval
+  # contains the detection level, and the bound on a false-alarm rate is the
+  # upper end of this interval.
+  # Source: this project's choice, the customary 95 %.
+  confidence_level: 0.95
+
   # Seed of every random draw of the analysis: trial t depends on this seed
-  # and on t alone.
+  # and on t alone, whichever tests are run in it.
   # Source: arbitrary.
   root_seed: 0
 

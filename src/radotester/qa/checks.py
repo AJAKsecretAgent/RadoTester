@@ -386,6 +386,12 @@ def path_verification_check(program: QAProgram, state: MachineState) -> QAResult
     mm. The test passes when every node is within the node limit and the RMS
     is within its acceptable level; the preferred level asks for the
     preferred RMS as well.
+
+    This pass rule is this project's choice and is stricter than the
+    acceptable tier of the report the tolerances come from, which asks for
+    the RMS alone and counts the node limit to its preferred tier
+    (``configs/qa_tolerances.yaml`` gives the sources and the measured
+    difference).
     """
     settings = program.config.path_verification
     T_target_source = fixed_beams(program.simulator.room, state, BeamAxis.LASER)

@@ -1,3 +1,13 @@
 # Viewers of the demo get no Deploy button and no developer menu.
 [client]
 toolbarMode = "minimal"
+
+# The dashboard has no login and, with an API key present, asks the assistant
+# on the owner's key. It is therefore served to this computer only, not to
+# other machines on the network.
+[server]
+address = "localhost"
+
+# No usage statistics are sent to the maker of the dashboard framework.
+[browser]
+gatherUsageStats = false

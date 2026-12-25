@@ -3,6 +3,10 @@
 Pure functions of labels and predicted probabilities; nothing here fits or
 draws anything. A probability table has shape (n_samples, n_classes) with
 rows that sum to one.
+
+A group is a set of classes that one fitted classifier mistakes for each
+other. It is an empirical property of that classifier on one data set, not a
+proof that the classes cannot be told apart from the data.
 """
 
 from dataclasses import dataclass
@@ -143,15 +147,26 @@ def top_two_correct(probabilities: FloatArray, labels: IntArray) -> BoolArray:
     return hit
 
 
-def merge_groups(rates: FloatArray, level: float) -> tuple[tuple[int, ...], ...]:
-    """Return the groups of classes that are mistaken for each other.
+def mutual_confusion(rates: FloatArray) -> FloatArray:
+    """Return the confusion of every pair of classes, shape (n_classes, n_classes).
 
     The confusion of two classes is the mean of the two off-diagonal entries
     that join them in the row-normalised confusion matrix ``rates``: with as
     many samples of each, the share of the samples of the pair that are
-    called the other class of the pair. Two classes are joined when it
-    exceeds ``level``, also when the classifier calls both by the name of
-    one. Groups are the classes connected by such pairs.
+    called the other class of the pair.
+    """
+    mutual: FloatArray = (rates + rates.T) / PAIR_SIZE
+    return mutual
+
+
+def merge_groups(rates: FloatArray, level: float) -> tuple[tuple[int, ...], ...]:
+    """Return the groups of classes that the classifier mistakes for each other.
+
+    Two classes are joined when their ``mutual_confusion`` exceeds ``level``,
+    also when the classifier calls both by the name of one. Groups are the
+    classes connected by such pairs. A group is a statement about the
+    classifier whose confusion matrix ``rates`` is: it does not show that the
+    data cannot separate the classes.
 
     Returns
     -------
@@ -160,7 +175,7 @@ def merge_groups(rates: FloatArray, level: float) -> tuple[tuple[int, ...], ...]
     """
     class_count = len(rates)
     group = list(range(class_count))
-    mutual = (rates + rates.T) / PAIR_SIZE
+    mutual = mutual_confusion(rates)
     for first, second in zip(*np.nonzero(np.triu(mutual > level, 1)), strict=True):
         old, new = sorted((group[first], group[second]), reverse=True)
         group = [new if member == old else member for member in group]
@@ -168,6 +183,89 @@ def merge_groups(rates: FloatArray, level: float) -> tuple[tuple[int, ...], ...]
     return tuple(
         tuple(k for k in range(class_count) if group[k] == name) for name in names
     )
+
+
+@dataclass(frozen=True)
+class PairConfusion:
+    """How often two classes are called by each other's name.
+
+    Attributes
+    ----------
+    first, second
+        The two classes.
+    forward, backward
+        Share of the samples of ``first`` that are called ``second``, and of
+        those of ``second`` that are called ``first``.
+    """
+
+    first: int
+    second: int
+    forward: float
+    backward: float
+
+    @property
+    def mean(self) -> float:
+        """The confusion of the pair: the mean of its two rates."""
+        return (self.forward + self.backward) / PAIR_SIZE
+
+
+@dataclass(frozen=True)
+class GroupRule:
+    """What the rule that forms the groups saw in one confusion matrix.
+
+    Attributes
+    ----------
+    grouped
+        Every pair of classes of one group, in class order.
+    largest_other
+        The pair of classes of two different groups with the largest
+        confusion, the first such pair in class order winning a tie; ``None``
+        when one group holds every class.
+    largest_other_rate
+        Largest single rate at which a class is called a class of another
+        group; zero when one group holds every class.
+    """
+
+    grouped: tuple[PairConfusion, ...]
+    largest_other: PairConfusion | None
+    largest_other_rate: float
+
+
+def group_rule(rates: FloatArray, groups: tuple[tuple[int, ...], ...]) -> GroupRule:
+    """Return the confusion of the pairs inside and across ``groups``.
+
+    ``rates`` is the row-normalised confusion matrix that the groups were
+    formed on.
+    """
+    of_class = group_index(groups)
+    pairs = [
+        PairConfusion(
+            first, second, float(rates[first, second]), float(rates[second, first])
+        )
+        for first in range(len(rates))
+        for second in range(first + 1, len(rates))
+    ]
+    others = [pair for pair in pairs if of_class[pair.first] != of_class[pair.second]]
+    largest = max(others, key=lambda pair: pair.mean, default=None)
+    return GroupRule(
+        tuple(pair for pair in pairs if of_class[pair.first] == of_class[pair.second]),
+        largest,
+        max((max(pair.forward, pair.backward) for pair in others), default=0.0),
+    )
+
+
+def within_group(
+    labels: IntArray, predicted: IntArray, group: tuple[int, ...]
+) -> BoolArray:
+    """Return, for the samples of ``group`` called a class of it, which are right.
+
+    Only the samples whose class and whose predicted class both belong to
+    ``group`` are kept; an entry is true when the two are the same class.
+    """
+    members = np.array(group)
+    inside = np.isin(labels, members) & np.isin(predicted, members)
+    right: BoolArray = predicted[inside] == labels[inside]
+    return right
 
 
 def group_index(groups: tuple[tuple[int, ...], ...]) -> IntArray:

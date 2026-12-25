@@ -4,8 +4,12 @@ The optional assistant of ``radotester.assistant`` is given exactly the
 results on the page, with the diagnosis when one has been run, and explains
 them. Without an API key the panel only says how to switch it on. The key
 goes from where it is found to the client and nowhere else: it is not shown,
-logged or kept in the session.
+logged or kept in the session. A failure of the assistant is shown here as
+one plain sentence, whatever its cause, and never reaches the rest of the
+page.
 """
+
+from contextlib import closing
 
 import streamlit as st
 from dashboard_diagnosis import with_diagnosis
@@ -62,15 +66,21 @@ def _ask(api_key: str, context: str, turns: Turns, question: str) -> None:
     """Stream the answer to ``question`` onto the page and keep the turn.
 
     A declined answer is kept as the refusal message alone, without the
-    unfinished text that came before it.
+    unfinished text that came before it. The client is closed once the
+    answer has ended. An error that ``explain`` does not turn into a
+    sentence itself, such as a response that is not a stream of events, ends
+    the answer with one fixed sentence, which is all that is kept of the turn.
     """
     with st.chat_message("user"):
         st.markdown(question)
     with st.chat_message("assistant"):
-        client = assistant.make_client(api_key)
-        answer = str(
-            st.write_stream(assistant.explain(client, context, turns, question))
-        )
+        try:
+            with closing(assistant.make_client(api_key)) as client:
+                pieces = assistant.explain(client, context, turns, question)
+                answer = str(st.write_stream(pieces))
+        except Exception:
+            answer = assistant.UNEXPECTED_FAILURE_MESSAGE
+            st.markdown(answer)
     if answer.endswith(assistant.REFUSAL_MESSAGE):
         answer = assistant.REFUSAL_MESSAGE
     turns.append((question, answer))
@@ -81,7 +91,9 @@ def render_assistant_panel(inputs: PanelInputs) -> None:
 
     Without an API key only a note is drawn. With one, a button asks for an
     explanation of the results and an input takes follow-up questions; the
-    answers stream in and stay until the results change.
+    answers stream in and stay until the results change. Results that cannot
+    be written as the document for the assistant leave only one plain
+    sentence in the panel.
     """
     st.subheader(HEADING)
     api_key = assistant.resolve_api_key(REPO_ROOT)
@@ -89,7 +101,11 @@ def render_assistant_panel(inputs: PanelInputs) -> None:
         st.caption(OFF_NOTE)
         return
     results = with_diagnosis(inputs.results, current_diagnosis(inputs.settings))
-    context = assistant.build_context(results)
+    try:
+        context = assistant.build_context(results)
+    except ValueError:
+        st.caption(assistant.UNEXPECTED_FAILURE_MESSAGE)
+        return
     turns = _turns(context)
     explain = st.button(EXPLAIN_BUTTON)
     asked = st.chat_input(QUESTION_PROMPT)

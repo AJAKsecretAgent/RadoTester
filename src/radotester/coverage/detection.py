@@ -3,9 +3,16 @@
 A trial is one machine drawn from the error budget, the noise of one run of
 the QA suite and the baseline of the daily check taken on that machine. Each
 fault is put on the machine of the trial at every magnitude of its grid, in
-the one way drawn for that trial, and the suite is run on the result. The
+the one way drawn for that trial, and tests are run on the result. The
 detection probability of a fault at a magnitude by a test is the fraction of
-the trials in which that test fails or cannot be read.
+the trials of that test in which it fails or cannot be read.
+
+The tests do not all have the same number of trials. In the first trials,
+the paired ones, all five tests are run on the same machine with the same
+noise, so that it is known which occurrences of a fault pass the whole
+suite. The trials after them run only the tests that need no film, which
+cost a small fraction of a film delivery, so that their probabilities are
+known more precisely.
 
 Lengths in mm and angles in rad inside the machine state; the magnitude of a
 fault is in the unit the fault names.
@@ -37,19 +44,32 @@ from radotester.qa.checks import (
     run_suite,
 )
 from radotester.qa.result import QAResult, QATest
-from radotester.transforms import FloatArray, freeze_fields
+from radotester.transforms import BoolArray, FloatArray, freeze_fields
 
 # Streams of random numbers of one trial: one for the machine and its noise,
 # then one per fault of the study, in the order of its faults.
 BACKGROUND_STREAM = 0
 FIRST_FAULT_STREAM = 1
 
-OutcomeArray = NDArray[np.int8]
+# The tests that deliver no dose to film: the ball-target check aims two
+# image-guided beams and the other two read the laser axis without imaging.
+# The end-to-end test and the delivery QA read the films of a delivery of the
+# whole plan.
+FILM_FREE_TESTS = (
+    QATest.BALL_TARGET,
+    QATest.LASER_COINCIDENCE,
+    QATest.PATH_VERIFICATION,
+)
 
-# One result per test in the order of ``QATest``; ``None`` for a test that
+OutcomeArray = NDArray[np.int8]
+CountArray = NDArray[np.int64]
+
+# One result per test asked for, in the order asked; ``None`` for a test that
 # could not be read.
 SuiteReading = tuple[QAResult | None, ...]
-SuiteFunction = Callable[[MachineState, SuiteNoise, FloatArray], SuiteReading]
+SuiteFunction = Callable[
+    [MachineState, SuiteNoise, FloatArray, Sequence[QATest]], SuiteReading
+]
 
 
 class Outcome(IntEnum):
@@ -78,12 +98,17 @@ def read_suite(
     state: MachineState,
     noise: SuiteNoise,
     baseline_offset_mm: FloatArray,
+    tests: Sequence[QATest],
 ) -> SuiteReading:
-    """Return the results of the five QA tests on one state, unreadable ones marked.
+    """Return the results of some QA tests on one state, unreadable ones marked.
 
-    The results are those of ``radotester.qa.checks.run_suite`` for the same
-    arguments. Where a delivery fails or its films cannot be read, each test
-    is run on its own instead and the tests that cannot be read are ``None``.
+    Each result is what the function of that test in ``radotester.qa.checks``
+    returns for the same state and draws, so a test gives the same result
+    whichever other tests are asked for with it. All five tests in the order
+    of ``QATest`` are run as ``run_suite`` runs them, on the films of one
+    delivery; where that delivery fails or its films cannot be read, and for
+    any other choice of tests, each test is run on its own and the tests
+    that cannot be read are ``None``.
 
     Parameters
     ----------
@@ -95,20 +120,24 @@ def read_suite(
         Unit-variance draws of the two deliveries of the suite.
     baseline_offset_mm
         The ball-target offset of the reference state, shape (3,), mm.
+    tests
+        The tests to run, in the order of the results.
     """
-    try:
-        return run_suite(program, state, noise, baseline_offset_mm)
-    except ValueError:
-        checks = (
-            partial(
-                ball_target_check, program, state, noise.ball_target, baseline_offset_mm
-            ),
-            partial(end_to_end_check, program, state, noise.delivery),
-            partial(laser_coincidence_check, program, state),
-            partial(path_verification_check, program, state),
-            partial(delivery_qa_check, program, state, noise.delivery),
-        )
-        return tuple(_attempt(check) for check in checks)
+    if tuple(tests) == tuple(QATest):
+        try:
+            return run_suite(program, state, noise, baseline_offset_mm)
+        except ValueError:
+            pass
+    checks = {
+        QATest.BALL_TARGET: partial(
+            ball_target_check, program, state, noise.ball_target, baseline_offset_mm
+        ),
+        QATest.END_TO_END: partial(end_to_end_check, program, state, noise.delivery),
+        QATest.LASER_COINCIDENCE: partial(laser_coincidence_check, program, state),
+        QATest.PATH_VERIFICATION: partial(path_verification_check, program, state),
+        QATest.DELIVERY_QA: partial(delivery_qa_check, program, state, noise.delivery),
+    }
+    return tuple(_attempt(checks[test]) for test in tests)
 
 
 def suite_outcomes(reading: SuiteReading) -> list[int]:
@@ -137,10 +166,11 @@ class CoverageStudy:
         The faults studied. The way fault i occurs in a trial is drawn from
         stream i of that trial, so it depends on the place of the fault here.
     suite
-        Runs the five tests on a state with the noise of a suite run and the
-        baseline offset of the ball-target check, shape (3,) in mm, and
-        returns one result per test in the order of ``QATest``, ``None`` for
-        a test that could not be read.
+        Runs the tests asked for on a state with the noise of a suite run
+        and the baseline offset of the ball-target check, shape (3,) in mm,
+        and returns one result per test in the order asked, ``None`` for a
+        test that could not be read. The result of a test must not depend on
+        the other tests asked for with it.
     root_seed
         Seed of every random draw: trial t depends on it and on t alone.
     """
@@ -265,11 +295,12 @@ class Sweep:
         freeze_fields(self, {"magnitudes": (len(self.study.faults), -1)})
 
 
-def trial_outcomes(sweep: Sweep, index: int) -> OutcomeArray:
-    """Return the ``Outcome`` of every test for every fault and magnitude of a trial.
+def trial_outcomes(sweep: Sweep, index: int, tests: Sequence[QATest]) -> OutcomeArray:
+    """Return the ``Outcome`` of some tests for every fault and magnitude of a trial.
 
-    Shape (n_faults, n_magnitudes, n_tests). The machine without a fault is
-    run once and stands for every fault at magnitude zero.
+    Shape (n_faults, n_magnitudes, len(tests)), the tests in the order of
+    ``tests``. The machine without a fault is run once and stands for every
+    fault at magnitude zero.
 
     Raises
     ------
@@ -279,7 +310,7 @@ def trial_outcomes(sweep: Sweep, index: int) -> OutcomeArray:
     study = sweep.study
     trial = draw_trial(study, index)
     fault_free = suite_outcomes(
-        study.suite(trial.background, trial.noise, trial.baseline_offset_mm)
+        study.suite(trial.background, trial.noise, trial.baseline_offset_mm, tests)
     )
     outcomes = []
     for fault, magnitudes in enumerate(sweep.magnitudes):
@@ -289,16 +320,47 @@ def trial_outcomes(sweep: Sweep, index: int) -> OutcomeArray:
                 fault_free
                 if state is trial.background
                 else suite_outcomes(
-                    study.suite(state, trial.noise, trial.baseline_offset_mm)
+                    study.suite(state, trial.noise, trial.baseline_offset_mm, tests)
                 )
             )
-    shape = (*sweep.magnitudes.shape, len(fault_free))
+    shape = (*sweep.magnitudes.shape, len(tests))
     return np.array(outcomes, dtype=np.int8).reshape(shape)
 
 
-def _outcomes_of_chunk(sweep: Sweep, indices: Sequence[int]) -> OutcomeArray:
+@dataclass(frozen=True, eq=False)
+class SweepTests:
+    """What a worker needs to run some tests on the trials of a chunk.
+
+    Attributes
+    ----------
+    sweep
+        The study and the magnitudes of each of its faults.
+    tests
+        The tests to run in each trial, in the order of the outcomes.
+    """
+
+    sweep: Sweep
+    tests: tuple[QATest, ...]
+
+
+def _outcomes_of_chunk(task: SweepTests, indices: Sequence[int]) -> OutcomeArray:
     """Return ``trial_outcomes`` of every trial of a chunk, stacked in its order."""
-    return np.stack([trial_outcomes(sweep, index) for index in indices])
+    return np.stack(
+        [trial_outcomes(task.sweep, index, task.tests) for index in indices]
+    )
+
+
+def _outcomes(
+    sweep: Sweep, tests: Sequence[QATest], trials: range, run: RunSettings
+) -> OutcomeArray:
+    """Return the outcomes of ``tests`` in ``trials``, one trial per row.
+
+    Shape (len(trials), n_faults, n_magnitudes, len(tests)).
+    """
+    empty = np.empty((0, *sweep.magnitudes.shape, len(tests)), dtype=np.int8)
+    task = SweepTests(sweep, tuple(tests))
+    chunks = map_chunks(_outcomes_of_chunk, task, trials, run)
+    return np.concatenate([empty, *chunks])
 
 
 def fault_magnitudes(faults: Sequence[Fault], steps: int) -> FloatArray:
@@ -310,6 +372,46 @@ def fault_magnitudes(faults: Sequence[Fault], steps: int) -> FloatArray:
     largest = np.array([fault.max_magnitude for fault in faults])
     grid: FloatArray = np.linspace(np.zeros(len(faults)), largest, steps + 1, axis=1)
     return grid
+
+
+@dataclass(frozen=True)
+class TrialCounts:
+    """How many trials are run, and with which tests.
+
+    Attributes
+    ----------
+    paired
+        Number of paired trials, the first ones: all five tests are run on
+        the same machine with the same noise. They are the trials behind the
+        two film tests.
+    film_free
+        Number of trials behind each test of ``FILM_FREE_TESTS``, the paired
+        ones included: the trials after the paired ones run those tests
+        alone.
+
+    Raises
+    ------
+    ValueError
+        If there is no paired trial, or fewer trials of the film-free tests
+        than paired ones.
+    """
+
+    paired: int
+    film_free: int
+
+    def __post_init__(self) -> None:
+        """Check that the paired trials are a non-empty part of the others."""
+        if not 1 <= self.paired <= self.film_free:
+            raise ValueError(
+                "expected at least one paired trial and no fewer trials of the "
+                f"film-free tests, got {self.paired} and {self.film_free}"
+            )
+
+    def of_tests(self, tests: Sequence[QATest]) -> tuple[int, ...]:
+        """Return the number of trials behind each of ``tests``, in their order."""
+        return tuple(
+            self.film_free if test in FILM_FREE_TESTS else self.paired for test in tests
+        )
 
 
 @dataclass(frozen=True, eq=False)
@@ -325,41 +427,96 @@ class DetectionTable:
     magnitudes
         Grid of each fault in the fault's unit, shape (n_faults,
         n_magnitudes); every row starts at zero.
-    trial_count
-        Number of trials behind every probability.
-    detection_probability
-        Fraction of the trials in which the test failed or could not be
+    trial_counts
+        Number of trials behind each test, in the order of ``tests``.
+    failed_count
+        Number of the trials of each test in which it failed or could not be
         read, shape (n_faults, n_magnitudes, n_tests).
-    unreadable_fraction
-        Fraction of the trials in which the test could not be read, a part
-        of ``detection_probability``, same shape.
+    unreadable_count
+        Number of the trials of each test in which it could not be read, a
+        part of ``failed_count``, same shape.
+    suite_passed
+        Whether all the tests passed in each paired trial, shape (n_paired,
+        n_faults, n_magnitudes): the occurrences of a fault that the whole
+        suite lets through.
 
     Raises
     ------
     ValueError
-        If a shape does not match or a grid does not start at zero.
+        If a shape does not match, a grid does not start at zero or a count
+        is not between zero and the number of trials of its test.
     """
 
     fault_keys: tuple[str, ...]
     tests: tuple[QATest, ...]
     magnitudes: FloatArray
-    trial_count: int
-    detection_probability: FloatArray
-    unreadable_fraction: FloatArray
+    trial_counts: tuple[int, ...]
+    failed_count: CountArray
+    unreadable_count: CountArray
+    suite_passed: BoolArray
 
     def __post_init__(self) -> None:
         """Freeze the arrays and check them against the faults and the tests."""
         freeze_fields(self, {"magnitudes": (len(self.fault_keys), -1)})
-        shape = (*self.magnitudes.shape, len(self.tests))
-        freeze_fields(
-            self, dict.fromkeys(("detection_probability", "unreadable_fraction"), shape)
-        )
+        grid = self.magnitudes.shape
         if np.any(self.magnitudes[:, 0]):
             raise ValueError("the grid of every fault must start at magnitude zero")
+        if len(self.trial_counts) != len(self.tests):
+            raise ValueError(
+                f"expected a trial count for each of {len(self.tests)} tests, "
+                f"got {len(self.trial_counts)}"
+            )
+        for name in ("failed_count", "unreadable_count"):
+            counts = np.array(getattr(self, name), dtype=np.int64)
+            if counts.shape != (*grid, len(self.tests)):
+                raise ValueError(
+                    f"{name} must have shape {(*grid, len(self.tests))}, "
+                    f"got {counts.shape}"
+                )
+            if np.any(counts < 0) or np.any(counts > np.array(self.trial_counts)):
+                raise ValueError(
+                    f"{name} must lie between zero and the trials of each test"
+                )
+            counts.setflags(write=False)
+            object.__setattr__(self, name, counts)
+        passed = np.array(self.suite_passed, dtype=np.bool_)
+        if passed.shape[1:] != grid:
+            raise ValueError(
+                f"suite_passed must have shape (n_paired, {grid[0]}, {grid[1]}), "
+                f"got {passed.shape}"
+            )
+        passed.setflags(write=False)
+        object.__setattr__(self, "suite_passed", passed)
+
+    @property
+    def detection_probability(self) -> FloatArray:
+        """Fraction of the trials of each test in which it failed or was unreadable.
+
+        Shape (n_faults, n_magnitudes, n_tests).
+        """
+        probability: FloatArray = self.failed_count / np.array(self.trial_counts)
+        return probability
+
+    @property
+    def unreadable_fraction(self) -> FloatArray:
+        """Fraction of the trials of each test in which it could not be read.
+
+        A part of ``detection_probability``, same shape.
+        """
+        fraction: FloatArray = self.unreadable_count / np.array(self.trial_counts)
+        return fraction
+
+    @property
+    def false_alarm_count(self) -> tuple[int, ...]:
+        """Number of the trials of each test in which it fails without any fault.
+
+        It is the count at magnitude zero, which is the same for every fault.
+        """
+        return tuple(int(count) for count in self.failed_count[0, 0])
 
     @property
     def false_alarm_rate(self) -> FloatArray:
-        """Fraction of the trials in which each test fails without any fault.
+        """Fraction of the trials of each test in which it fails without any fault.
 
         Shape (n_tests,). It is the detection probability at magnitude zero,
         which is the same for every fault.
@@ -369,9 +526,14 @@ class DetectionTable:
 
 
 def detection_table(
-    study: CoverageStudy, magnitudes: FloatArray, trial_count: int, run: RunSettings
+    study: CoverageStudy, magnitudes: FloatArray, trials: TrialCounts, run: RunSettings
 ) -> DetectionTable:
-    """Return the detection probabilities of ``study`` over ``trial_count`` trials.
+    """Return how often each test of ``study`` fails, over the trials of ``trials``.
+
+    Trials 0 to ``trials.paired`` - 1 run all five tests; the trials from
+    there to ``trials.film_free`` - 1 run the tests of ``FILM_FREE_TESTS``
+    alone. Trial t is the same in every run and for every choice of counts,
+    so a larger count adds trials to those of a smaller one.
 
     Parameters
     ----------
@@ -381,8 +543,8 @@ def detection_table(
         Grid of each fault in the fault's unit, shape (n_faults,
         n_magnitudes), every row starting at zero, as ``fault_magnitudes``
         returns it.
-    trial_count
-        Number of trials, at least one; trial t is the same in every run.
+    trials
+        Number of paired trials and of trials of the film-free tests.
     run
         Worker processes and trials per chunk. The table is the same, bit
         for bit, whatever they are. With more than one worker ``study`` must
@@ -395,13 +557,22 @@ def detection_table(
         ``draw_trial``.
     """
     sweep = Sweep(study, magnitudes)
-    chunks = map_chunks(_outcomes_of_chunk, sweep, range(trial_count), run)
-    outcomes = np.concatenate(chunks)
+    tests = tuple(QATest)
+    paired = _outcomes(sweep, tests, range(trials.paired), run)
+    film_free = _outcomes(
+        sweep, FILM_FREE_TESTS, range(trials.paired, trials.film_free), run
+    )
+    failed = np.sum(paired != Outcome.PASSED, axis=0)
+    unreadable = np.sum(paired == Outcome.UNREADABLE, axis=0)
+    columns = [tests.index(test) for test in FILM_FREE_TESTS]
+    failed[..., columns] += np.sum(film_free != Outcome.PASSED, axis=0)
+    unreadable[..., columns] += np.sum(film_free == Outcome.UNREADABLE, axis=0)
     return DetectionTable(
         fault_keys=tuple(fault.key for fault in study.faults),
-        tests=tuple(QATest),
+        tests=tests,
         magnitudes=sweep.magnitudes,
-        trial_count=trial_count,
-        detection_probability=np.mean(outcomes != Outcome.PASSED, axis=0),
-        unreadable_fraction=np.mean(outcomes == Outcome.UNREADABLE, axis=0),
+        trial_counts=trials.of_tests(tests),
+        failed_count=failed,
+        unreadable_count=unreadable,
+        suite_passed=np.all(paired == Outcome.PASSED, axis=-1),
     )

@@ -1,11 +1,23 @@
-"""What slips through: the dose delivered with a fault that passes every test.
+"""What slips through: the dose delivered when a fault passes every test.
 
-Each fault is put, at one magnitude, on the machines of the same trials as
-the detection run, and the plan is delivered with the noise of the film
-delivery of that trial. Three numbers describe the delivered dose against
-the planned one: how far it moved, how much more blurred it is and how much
-of the target ball it no longer covers. Lengths in mm; the target frame is
-fixed in the phantom.
+Each fault is taken at one magnitude: the largest of its grid at which no
+single test reaches the detection level. A test can still fail there in most
+occurrences, so the fault at that magnitude is not unnoticed as such. What
+goes unnoticed are the occurrences in which all five tests pass, and the
+paired trials of the detection run say which those are: the fault is put on
+the machines of those same trials and the plan is delivered with the noise
+of the film delivery of that trial. Three numbers describe the delivered
+dose against the planned one: how far it moved, how much more blurred it is
+and how much of the target ball it no longer covers. They are given for the
+occurrences that pass all five tests and, apart, for all occurrences.
+
+The dose shift is the quantity that the end-to-end test measures on the
+same delivery, so in an occurrence that passes that test it is below the
+tolerance of the test by construction; a second delivery on the same
+machine differs from it by the noise of the localisations. A test that
+catches a fault catches it only when it is next run: that delay is the time
+to detection of ``radotester.coverage.matrix``, not a subject of this
+module. Lengths in mm; the target frame is fixed in the phantom.
 """
 
 from collections.abc import Sequence
@@ -15,11 +27,12 @@ import numpy as np
 
 from radotester.coverage.detection import (
     CoverageStudy,
+    DetectionTable,
     Sweep,
     draw_trial,
     faulty_state,
 )
-from radotester.coverage.matrix import CoverageMatrix
+from radotester.coverage.matrix import detected, largest_below_level_index
 from radotester.delivery import BeamAxis, fixed_beams, tracked_beams
 from radotester.dose.e2e import measure_e2e
 from radotester.dose.film import film_dose
@@ -165,53 +178,78 @@ def _doses_of_chunk(sweep: Sweep, indices: Sequence[int]) -> FloatArray:
 
 @dataclass(frozen=True)
 class DoseEffect:
-    """Mean effect on the dose over the trials whose delivery could be read.
+    """Effect on the dose over some deliveries, those that could be read.
 
     Attributes
     ----------
+    delivery_count
+        Number of deliveries described, at least one.
     shift_mm
         Mean length of the end-to-end offset of the delivered dose, mm.
+    largest_shift_mm
+        Largest length of that offset in one delivery, mm.
     blur_rise_mm
         Mean blur of the delivered films less the blur of the plan, mm.
     coverage_loss_points
         Coverage of the ball target by the plan less the mean coverage
         delivered, at the plan's isodose level, in percentage points.
+    largest_coverage_loss_points
+        The same loss for the delivery that covers the target least, in
+        percentage points.
     unreadable_count
-        Number of trials left out because the delivery could not be read.
+        Number of deliveries left out because they could not be read.
     """
 
+    delivery_count: int
     shift_mm: float
+    largest_shift_mm: float
     blur_rise_mm: float
     coverage_loss_points: float
+    largest_coverage_loss_points: float
     unreadable_count: int
 
 
-def dose_effect(measures: FloatArray, plan: PlanDose) -> DoseEffect:
-    """Return the mean effect of deliveries measured as ``delivered_dose`` does.
+def dose_effect(measures: FloatArray, plan: PlanDose) -> DoseEffect | None:
+    """Return the effect of deliveries measured as ``delivered_dose`` does.
 
-    ``measures`` has shape (n_trials, 3); a row of NaN is a delivery that
-    could not be read.
+    ``measures`` has shape (n_deliveries, 3); a row of NaN is a delivery
+    that could not be read. The result is ``None`` when there is no delivery
+    that could be read.
+    """
+    readable = measures[~np.isnan(measures).any(axis=1)]
+    if not len(readable):
+        return None
+    shift_mm, penumbra_mm, coverage = np.mean(readable, axis=0)
+    least_covered = float(np.min(readable[:, 2]))
+    return DoseEffect(
+        delivery_count=len(readable),
+        shift_mm=float(shift_mm),
+        largest_shift_mm=float(np.max(readable[:, 0])),
+        blur_rise_mm=float(penumbra_mm - plan.penumbra_mm),
+        coverage_loss_points=float(PERCENTAGE_POINTS * (plan.coverage - coverage)),
+        largest_coverage_loss_points=PERCENTAGE_POINTS
+        * (plan.coverage - least_covered),
+        unreadable_count=len(measures) - len(readable),
+    )
+
+
+def _effect_of_all(measures: FloatArray, plan: PlanDose) -> DoseEffect:
+    """Return ``dose_effect`` of all the trials of one case.
 
     Raises
     ------
     ValueError
         If no delivery could be read.
     """
-    readable = measures[~np.isnan(measures).any(axis=1)]
-    if not len(readable):
+    effect = dose_effect(measures, plan)
+    if effect is None:
         raise ValueError("no delivery could be read: there is no dose to describe")
-    shift_mm, penumbra_mm, coverage = np.mean(readable, axis=0)
-    return DoseEffect(
-        shift_mm=float(shift_mm),
-        blur_rise_mm=float(penumbra_mm - plan.penumbra_mm),
-        coverage_loss_points=float(PERCENTAGE_POINTS * (plan.coverage - coverage)),
-        unreadable_count=len(measures) - len(readable),
-    )
+    return effect
 
 
 @dataclass(frozen=True)
-class SilentFault:
-    """One fault at a magnitude that passes every test, and what it does.
+class FaultSlip:
+    """One fault at the magnitude studied, and the dose it leads to.
 
     Attributes
     ----------
@@ -219,25 +257,31 @@ class SilentFault:
         Key of the fault.
     magnitude
         The magnitude delivered, in the fault's unit: the largest of its
-        grid at which no test detects it.
-    never_detected
-        Whether no test detects the fault anywhere on its grid, so that
-        ``magnitude`` is the end of the range studied and not a limit of
-        the suite.
+        grid at which no single test reaches the detection level.
+    range_end
+        Whether no test reaches the detection level anywhere on the grid of
+        the fault, so that ``magnitude`` is the end of the range studied.
     best_detection
         Largest detection probability of a single test at ``magnitude``:
-        the effect is a mean over all trials, those in which a test failed
-        included.
-    effect
-        Mean effect on the dose of the fault at ``magnitude`` on machines
-        drawn from the error budget, against the plan.
+        below the detection level, but a test can fail in most trials.
+    passed_count
+        Number of the paired trials in which the fault at ``magnitude``
+        passes all five tests: the occurrences that go unnoticed.
+    passed
+        Effect on the dose, against the plan, in those trials alone;
+        ``None`` when there is none whose delivery could be read.
+    all_trials
+        Effect on the dose over all paired trials, those in which a test
+        fails included.
     """
 
     key: str
     magnitude: float
-    never_detected: bool
+    range_end: bool
     best_detection: float
-    effect: DoseEffect
+    passed_count: int
+    passed: DoseEffect | None
+    all_trials: DoseEffect
 
 
 @dataclass(frozen=True)
@@ -247,77 +291,105 @@ class SlipThrough:
     Attributes
     ----------
     trial_count
-        Number of trials behind every mean.
+        Number of paired trials: all five tests and the dose on the same
+        machine with the same noise.
+    detection_level
+        Detection probability from which a test counts as detecting; it
+        sets the magnitude at which each fault is taken.
+    end_to_end_tolerance_mm
+        Tolerance of the end-to-end test, mm: the dose shift of a delivery
+        that passes that test lies below it by construction.
     fault_free
-        Mean effect, against the plan, of the machines drawn from the error
+        Effect, against the plan, of the machines drawn from the error
         budget without any fault: what every fault below adds to.
     faults
         One entry per fault, in the order of the study.
     """
 
     trial_count: int
+    detection_level: float
+    end_to_end_tolerance_mm: float
     fault_free: DoseEffect
-    faults: tuple[SilentFault, ...]
+    faults: tuple[FaultSlip, ...]
 
 
 def slip_through(
-    study: CoverageStudy, matrix: CoverageMatrix, run: RunSettings
+    study: CoverageStudy, table: DetectionTable, level: float, run: RunSettings
 ) -> SlipThrough:
-    """Return the dose effect of every fault at its largest silent magnitude.
+    """Return the dose that each fault leads to where it passes the suite.
+
+    Each fault is taken at the largest magnitude of its grid at which no
+    single test reaches ``level``, and delivered on the machines of the
+    paired trials of ``table``. The trials in which all five tests pass at
+    that magnitude are described apart from all trials.
 
     Parameters
     ----------
     study
-        The study ``matrix`` was computed from; the trials are the same.
-    matrix
-        Coverage of each fault of ``study``, in its order.
+        The study ``table`` was computed from; the trials are the same.
+    table
+        How often each test fails for each fault of ``study``, in its
+        order, and which paired trials pass the whole suite.
+    level
+        Detection probability from which a test counts as detecting.
     run
         Worker processes and trials per chunk; neither changes a result.
 
     Raises
     ------
     ValueError
-        If ``matrix`` does not hold the faults of ``study``, or no delivery
-        of a fault could be read.
+        If ``table`` does not hold the faults of ``study``, a test fails at
+        the detection level without any fault, or no delivery of a fault
+        could be read.
     """
     keys = tuple(fault.key for fault in study.faults)
-    if keys != tuple(row.key for row in matrix.faults):
-        raise ValueError("the matrix does not hold the faults of the study")
-    magnitudes = np.array([[row.silent_magnitude] for row in matrix.faults])
-    sweep = Sweep(study, magnitudes)
-    chunks = map_chunks(_doses_of_chunk, sweep, range(matrix.trial_count), run)
+    if keys != table.fault_keys:
+        raise ValueError("the table does not hold the faults of the study")
+    probability = table.detection_probability
+    places = [largest_below_level_index(of_fault, level) for of_fault in probability]
+    rows = range(len(keys))
+    magnitudes = table.magnitudes[rows, places]
+    sweep = Sweep(study, magnitudes[:, np.newaxis])
+    trial_count = len(table.suite_passed)
+    chunks = map_chunks(_doses_of_chunk, sweep, range(trial_count), run)
     measures = np.concatenate(chunks)
     plan = plan_dose(study.program.simulator)
-    effects = [dose_effect(measures[:, case], plan) for case in range(1 + len(keys))]
-    return SlipThrough(
-        trial_count=matrix.trial_count,
-        fault_free=effects[0],
-        faults=tuple(
-            SilentFault(
-                key=row.key,
-                magnitude=row.silent_magnitude,
-                never_detected=row.never_detected,
-                best_detection=row.silent_detection,
-                effect=effect,
+    faults = []
+    for row, place in zip(rows, places, strict=True):
+        passed = table.suite_passed[:, row, place]
+        of_fault = measures[:, 1 + row]
+        faults.append(
+            FaultSlip(
+                key=keys[row],
+                magnitude=float(magnitudes[row]),
+                range_end=not np.any(detected(probability[row], level)),
+                best_detection=float(np.max(probability[row, place])),
+                passed_count=int(np.sum(passed)),
+                passed=dose_effect(of_fault[passed], plan),
+                all_trials=_effect_of_all(of_fault, plan),
             )
-            for row, effect in zip(matrix.faults, effects[1:], strict=True)
-        ),
-    )
-
-
-def ranked(faults: Sequence[SilentFault]) -> tuple[SilentFault, ...]:
-    """Return ``faults`` from the largest loss of target coverage to the smallest.
-
-    Faults of equal loss are ordered by their dose shift in mm, largest
-    first, and then keep the order they came in.
-    """
-    return tuple(
-        sorted(
-            faults,
-            key=lambda fault: (
-                fault.effect.coverage_loss_points,
-                fault.effect.shift_mm,
-            ),
-            reverse=True,
         )
+    return SlipThrough(
+        trial_count=trial_count,
+        detection_level=level,
+        end_to_end_tolerance_mm=study.program.config.end_to_end.tolerance_mm,
+        fault_free=_effect_of_all(measures[:, 0], plan),
+        faults=tuple(faults),
     )
+
+
+def ranked(faults: Sequence[FaultSlip]) -> tuple[FaultSlip, ...]:
+    """Return ``faults`` by the dose in the occurrences that pass every test.
+
+    The largest mean loss of target coverage in those occurrences comes
+    first; faults of equal loss are ordered by their mean dose shift there,
+    in mm, largest first. Faults without such an occurrence come last. Ties
+    keep the order they came in.
+    """
+
+    def unnoticed(fault: FaultSlip) -> tuple[bool, float, float]:
+        if fault.passed is None:
+            return (False, 0.0, 0.0)
+        return (True, fault.passed.coverage_loss_points, fault.passed.shift_mm)
+
+    return tuple(sorted(faults, key=unnoticed, reverse=True))

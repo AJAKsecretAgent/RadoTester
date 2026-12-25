@@ -6,10 +6,11 @@ number shown was measured on simulated test surveys.
 The confusion figure is the confusion matrix of the test set, each row
 divided by its sum: the true class down the side, the class the network
 named along the bottom, the share in per cent written in every cell that
-holds at least the configured share. The classes of a group that the survey
-cannot tell apart are drawn next to each other and outlined. A strip beside
-the names gives the error source of each class in its colour of the project
-registry, keyed above the matrix.
+holds at least the configured share. The classes of a group, which are those
+that the network mistakes for each other, are drawn next to each other and
+outlined; an outline does not say that a survey could not separate them. A
+strip beside the names gives the error source of each class in its colour of
+the project registry, keyed above the matrix.
 
 The nodes figure has two panels that share the axis of accuracy. The first
 shows the accuracy against the number of nodes measured, one line per way of
@@ -64,7 +65,7 @@ STRIP_GAP = 0.15
 ROW_LABEL_PAD = 21.0
 NO_SOURCE_COLOUR = SURFACE
 
-# Outline of a group of classes that cannot be told apart, in points.
+# Outline of a group of classes that the network confuses, in points.
 GROUP_LINE_WIDTH = 1.6
 GROUP_NAME = "group"
 

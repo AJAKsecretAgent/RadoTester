@@ -63,8 +63,9 @@ VERDICT_BADGES: dict[Verdict, tuple[str, Any, str]] = {
     Verdict.SAME_GROUP: (
         "Right group",
         "orange",
-        "The classifier named a fault that this survey cannot tell apart "
-        "from the injected one.",
+        "The classifier named a fault that it often confuses with the "
+        "injected one. The two are in one group, found from the "
+        "classifier's own mistakes on simulated data.",
     ),
     Verdict.WRONG: ("Wrong", "red", "The classifier named something else."),
     Verdict.NO_ANSWER: ("No answer", "gray", "The classifier did not name a fault."),
@@ -141,8 +142,8 @@ def _candidates(summary: Summary) -> None:
     """Draw what to do when the classifier names no fault, and its candidates."""
     st.warning(
         f"**{NOT_CONFIDENT}** The survey does not single out one cause: the "
-        "most likely one, together with any fault this survey cannot tell "
-        f"apart from it, has a probability of "
+        "most likely one, together with any fault this classifier often "
+        f"confuses with it, has a probability of "
         f"{summary['group_probability']:.0%}, below the "
         f"{summary['answer_threshold']:.0%} the classifier needs to answer. "
         "A physicist would now repeat the survey, and run the routine checks "
@@ -194,14 +195,18 @@ def _truth(summary: Summary, fault: Summary | None) -> None:
 
 
 def _group_note(summary: Summary) -> None:
-    """Name the faults that the survey cannot tell from the answer, if any."""
-    others = summary["indistinguishable"]
+    """Name the faults that the classifier confuses with its answer, if any."""
+    others = summary["confused_with"]
     if summary["abstains"] or not others:
         return
     names = ", ".join(f"**{other['label']}**" for other in others)
     st.info(
-        f"This survey cannot tell the answer apart from: {names}. Together "
-        f"they have a probability of {summary['group_probability']:.0%}."
+        f"This classifier does not reliably tell its answer apart from: "
+        f"{names}. Together they have a probability of "
+        f"{summary['group_probability']:.0%}, so read the answer as one of "
+        "these. For some such pairs the survey holds nothing that tells the "
+        "two faults apart in kind; for another it does and this classifier "
+        f"does not use it. `{MODEL_CARD_NAME}` says which."
     )
 
 

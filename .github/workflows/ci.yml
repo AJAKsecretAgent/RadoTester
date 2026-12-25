@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, SlayHacks]
   pull_request:
 
 permissions:
@@ -11,7 +11,9 @@ permissions:
 jobs:
   checks:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # make figures alone needs about 65 CPU-minutes (measured on a 10-core
+    # laptop); a hosted runner has 4 cores or fewer.
+    timeout-minutes: 90
     env:
       # Offscreen rendering through Mesa's software EGL. Linux only: MuJoCo
       # rejects this value on macOS, so it is set here and not in the Makefile.

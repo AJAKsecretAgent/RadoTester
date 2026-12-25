@@ -133,9 +133,15 @@ def gamma_index(
     Returns
     -------
     Gamma, shape (rows, cols), without unit; NaN where the reference dose is
-    below the low-dose threshold. Because the search stops at the distance
-    criterion, a value above one says only that the point fails: the true
-    gamma is above one as well, and may be smaller than the value given.
+    below the low-dose threshold. The search stops at the distance criterion
+    and tries only the points of the search grid, so a value above one says
+    that no point tried agrees, not how far the true gamma lies above one.
+    Nor is the true gamma always above one where the value is: between two
+    points of the grid, in a steep dose gradient, a point that agrees can be
+    missed. Near the distance criterion the passing rate is therefore
+    biased low: a smooth film shifted rigidly by a little less than the
+    distance criterion, where every point truly passes, does not pass at
+    every point here.
 
     Raises
     ------
