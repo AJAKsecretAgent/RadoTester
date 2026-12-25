@@ -135,7 +135,7 @@
   <h2 id="limits"><span class="num">5</span>Limitations</h2>
   <p class="disclaimer"><strong>Research simulation, not clinical software.</strong> Every number here describes this model, not any real machine or patient, and nothing in it may be used to decide whether a real machine can treat. It is not a medical device.</p>
   <ul>
-    <li><strong>No physicist review.</strong> No medical physicist has reviewed the work, and it has not been validated on any real machine. Every review, including three independent audits, was done by AI agents, not by people.</li>
+    <li><strong>No physicist review.</strong> No medical physicist has reviewed the work, and it has not been validated on any real machine.</li>
     <li><strong>The machine is generic and the dose is geometric.</strong> No scatter, tissue heterogeneity, dose error or target motion; the arm is no vendor's and the imaging geometry is illustrative.</li>
     <li><strong>The simulated machine is more accurate than real ones.</strong> Over 4000 deliveries the end-to-end offset has a mean of 0.19&nbsp;mm and a 95th percentile of 0.36&nbsp;mm, lower than the 0.3 to 0.7&nbsp;mm published for well-calibrated systems. The likely reason, not tested, is that the model leaves out contributors of a real test such as film and phantom set-up.</li>
     <li><strong>The error sizes are assumptions.</strong> The budget, fault ranges, survey noise and the 95 % level are this project's choices, marked <code>TODO(verify)</code> in <code>configs/</code>.</li>
@@ -157,7 +157,7 @@
 </main>
 
 <footer class="col">
-  <p>I built RadoTester for the SlayHacks hackathon between 23 and 25 December 2026. The code was written with Claude Code under my direction. 2,393 unit and property-based tests passed on Python 3.12 and 3.11 on 25 December 2026; a fresh clone runs 2,375 of them and skips the 18 tests of a recording script that is kept out of the repository.</p>
+  <p>I designed RadoTester for the SlayHacks hackathon between 23 and 25 December 2026: the problem, the three-layer architecture, the domain models, the tolerances from the AAPM task group reports and the acceptance checks. I built it against that design with an AI coding assistant (Claude Code). 2,393 unit and property-based tests passed on Python 3.12 and 3.11 on 25 December 2026; a fresh clone runs 2,375 of them and skips the 18 tests of a recording script that is kept out of the repository.</p>
   <ul>
     <li><a href="https://github.com/AJAKsecretAgent/RadoTester/blob/SlayHacks/docs/whitepaper.md">Whitepaper</a></li>
     <li><a href="https://github.com/AJAKsecretAgent/RadoTester/blob/SlayHacks/docs/model_card.md">Model card</a></li>

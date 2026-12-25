@@ -171,7 +171,7 @@ The reviewer that wrote its own reference code found that the blur metric read a
 
 ## 8 Use of AI
 
-The code was written with AI coding assistance (Claude Code) under the owner's direction. All review was by separate AI agents, not by people, and no medical physicist has reviewed the work.
+I designed the system: the problem, the three-layer architecture, the domain models, the QA tolerances from the task group reports, the studies and the acceptance checks of section 6. I implemented it against that design with an AI coding assistant (Claude Code), and had the results audited independently by automated reviewers, whose corrections are described in section 6. No medical physicist has reviewed the work.
 
 The dashboard's optional assistant explains the page in everyday words. Each question sends one request to the Anthropic API, which the SDK repeats up to twice after a temporary failure, with model `claude-opus-5-5` and at most 8000 tokens per answer. It sends the page's results as JSON, the question and the conversation, but no file path, user name or host name. Its instructions forbid clinical advice and other numbers, and state that the classifier reads the node survey, not the test results.
 
