@@ -26,3 +26,6 @@ htmlcov/
 
 # Local API credential for the optional LLM assistant. Never commit.
 token.txt
+
+# Local copies of publications used for checking values. Copyrighted: never commit.
+/*.pdf

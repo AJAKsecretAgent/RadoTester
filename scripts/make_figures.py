@@ -10,9 +10,17 @@ from pathlib import Path
 
 import numpy as np
 
+from radotester.errors.state import MachineState
 from radotester.imaging.model import imaging_model, load_imaging_config
 from radotester.montecarlo.localization import localization_sweep
 from radotester.room import load_room
+from radotester.simulation import (
+    delivered_display_films,
+    load_simulator,
+    planned_target_pose,
+)
+from radotester.viz.animation import node_frames, write_gif
+from radotester.viz.dose_figure import draw_dose_figure, film_view
 from radotester.viz.figures_config import load_figures_config, sweep_settings
 from radotester.viz.localization_figure import draw_localization_figure
 from radotester.viz.render import render_node, write_png
@@ -43,7 +51,43 @@ def build_localization_error(out_dir: Path, rng: np.random.Generator) -> Path:
     return save_png(figure, out_dir / "localization_error.png")
 
 
-FIGURE_BUILDERS: tuple[FigureBuilder, ...] = (build_hero, build_localization_error)
+def build_dose_plan(out_dir: Path, rng: np.random.Generator) -> Path:
+    """Draw the planned dose on the display films as ``dose_plan.png``.
+
+    The plan is the delivery of the error-free machine to a phantom at its
+    planned pose, so the noise drawn from ``rng`` leaves no trace in it.
+    """
+    simulator = load_simulator(CONFIG_DIR)
+    dose = simulator.dose
+    nominal = MachineState.nominal(len(simulator.room.imaging.cameras))
+    planned = delivered_display_films(
+        simulator, nominal, simulator.draw_noise(rng), planned_target_pose()
+    )
+    views = [
+        film_view(film, on_film, simulator.planned_max, dose.metric.isodose_level)
+        for film, on_film in zip(dose.display_films, planned, strict=True)
+    ]
+    config = load_figures_config(CONFIG_DIR / "figures.yaml").dose_plan
+    figure = draw_dose_figure(views, dose.ball.radius_mm, config)
+    return save_png(figure, out_dir / "dose_plan.png")
+
+
+def build_nodes_animation(out_dir: Path, _rng: np.random.Generator) -> Path:
+    """Render the arm visiting a tour of the nodes and save it as ``nodes.gif``.
+
+    The tour is ordered by the planned joint angles that ``room`` carries.
+    """
+    room = load_room(CONFIG_DIR)
+    duration_ms = room.scene_config.animation.frame_duration_ms
+    return write_gif(node_frames(room), out_dir / "nodes.gif", duration_ms)
+
+
+FIGURE_BUILDERS: tuple[FigureBuilder, ...] = (
+    build_hero,
+    build_localization_error,
+    build_dose_plan,
+    build_nodes_animation,
+)
 
 
 def main() -> None:

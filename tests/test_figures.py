@@ -70,7 +70,8 @@ EXPECTED_COLOURS = {
 # added to a model without a source here, or a source left without any
 # quantity, fails a test. The link lengths, twists and offsets are one source;
 # so are the tool offset and tilt, which together are the pose of the real
-# radiation source in the tool frame; so are the two registration noises.
+# radiation source in the tool frame; so are the two registration noises and
+# the registration bias.
 SOURCE_OF_QUANTITY = {
     KinematicError: {
         "encoder_offset_rad": "encoder_offset",
@@ -86,6 +87,7 @@ SOURCE_OF_QUANTITY = {
         "pixel_noise_px": "detector_noise",
         "registration_noise_mm": "registration_noise",
         "registration_noise_rad": "registration_noise",
+        "registration_bias_mm": "registration_noise",
     },
 }
 

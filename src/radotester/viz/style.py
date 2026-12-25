@@ -83,7 +83,8 @@ class ErrorSource(StrEnum):
     exactly one source. The link lengths, twists and offsets are one source,
     the geometry of the links. The tool offset and the tool tilt are one
     source, the pose of the real radiation source in the tool frame. The two
-    registration noises, on position and on orientation, are one source.
+    registration noises, on position and on orientation, and the constant
+    registration bias are one source.
     """
 
     ENCODER_OFFSET = "encoder_offset"
@@ -118,7 +119,9 @@ ERROR_SOURCES: MappingProxyType[ErrorSource, SourceStyle] = MappingProxyType(
         ErrorSource.CAMERA_TILT: SourceStyle("camera tilt", "#d55e00"),
         ErrorSource.CAMERA_SHIFT: SourceStyle("camera shift", "#0072b2"),
         ErrorSource.DETECTOR_NOISE: SourceStyle("detector noise", "#009e73"),
-        ErrorSource.REGISTRATION_NOISE: SourceStyle("registration noise", "#000000"),
+        ErrorSource.REGISTRATION_NOISE: SourceStyle(
+            "registration noise and bias", "#000000"
+        ),
     }
 )
 

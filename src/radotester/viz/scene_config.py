@@ -21,6 +21,9 @@ from pydantic import (
 from radotester.configio import ConfigModel, Vector3, load_config
 from radotester.kinematics.model import JOINT_COUNT
 
+# A GIF file holds the duration of a frame in hundredths of a second.
+MS_PER_GIF_TICK = 10
+
 UnitFloat = Annotated[float, Field(ge=0.0, le=1.0)]
 Rgb = tuple[UnitFloat, UnitFloat, UnitFloat]
 Rgba = tuple[UnitFloat, UnitFloat, UnitFloat, UnitFloat]
@@ -175,15 +178,32 @@ class BeamStyle(ConfigModel):
     active_rgba: Rgba
 
 
+class AnimationConfig(ConfigModel):
+    """Frames of the animation of the arm stepping from node to node.
+
+    ``width_px`` and ``height_px`` size every frame, ``frame_count`` is the
+    number of nodes shown and ``frame_duration_ms`` the time each frame stays
+    on screen, in ms: a whole number of hundredths of a second, the unit in
+    which a GIF file holds it.
+    """
+
+    width_px: PositiveInt
+    height_px: PositiveInt
+    frame_count: PositiveInt
+    frame_duration_ms: Annotated[int, Field(gt=0, multiple_of=MS_PER_GIF_TICK)]
+
+
 class SceneConfig(ConfigModel):
     """Schema of ``configs/scene.yaml``.
 
     ``min_rod_length_mm`` is the shortest link leg, linac mount, phantom
     support or central ray that is built, in mm; ``posed_node`` is the index
-    of the node the arm aims from in the hero image.
+    of the node the arm aims from in the hero image and in the first frame of
+    the animation.
     """
 
     image: ImageConfig
+    animation: AnimationConfig
     camera: CameraConfig
     lighting: LightingConfig
     floor: FloorStyle

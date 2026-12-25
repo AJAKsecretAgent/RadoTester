@@ -1,0 +1,147 @@
+# Dose model, virtual films and the end-to-end (E2E) targeting metric.
+# Positions are in the target frame (fixed in the phantom, origin at the
+# target centre; docs/frames.md). Lengths in mm; levels are fractions of a
+# maximum, between 0 and 1.
+#
+# Anatomical meaning of the target axes, for a patient lying on the back with
+# the head toward +y (docs/frames.md): x is the left-right axis, y the
+# superior-inferior axis (head to foot) and z the anterior-posterior axis
+# (front to back, +z up from the couch).
+#
+# Two lengths the dose model needs are not repeated here, so that neither is
+# typed twice: the reference distance at which the field below is stated is
+# the source-to-target distance of nodes.yaml (source_to_target_mm), and the
+# phantom the beams are attenuated in is the sphere of scene.yaml
+# (phantom.radius_mm), centred on the target centre.
+#
+# The model is a simplified one built for this project: each beam is a
+# diverging cone with a rounded edge, weakened by the inverse square of the
+# distance from its source and by one exponential in the depth below the
+# phantom surface. Dose build-up near the surface, scatter and the change of
+# the beam profile with depth are not modelled, and the numbers below
+# describe no particular machine.
+
+beam:
+  # Diameter of the field at the reference distance: the width of the beam
+  # profile at half of its central value.
+  # Source of the value: the isocentric plan of a published end-to-end test on
+  # a ball target used a 30 mm collimator. Ho AK, Antony J, Adler JR (2009),
+  # "The Targeting Accuracy of the CyberKnife as Measured with EBT2 Film
+  # Inside a Ball-Cube-II Film Cassette and Head Phantom", Cureus 1(10):e2,
+  # doi:10.7759/cureus.2.
+  # Source of the definition (the nominal size is the 50 % width at a
+  # source-to-detector distance of 80 cm): Sharma SC, Ott JT, Williams JB,
+  # Dickow D (2007), "Commissioning and acceptance testing of a CyberKnife
+  # linear accelerator", J Appl Clin Med Phys 8(3):2473,
+  # doi:10.1120/jacmp.v8i3.2473.
+  field_diameter_mm: 30.0
+
+  # Lateral fall-off of one beam at the reference distance: the distance
+  # between the two profile levels given, here the 80 % and the 20 % level.
+  # The model turns the width into the spread of a Gaussian edge.
+  # Source: an anchor of medium confidence, read from a meeting abstract only.
+  # It reports an 80-20 % penumbra of 2.9 mm for a 20 mm fixed cone at a
+  # source-to-axis distance of 80 cm and a depth of 10 cm, with the 100 %
+  # level defined as twice the dose at the inflection point. Fuerweger C,
+  # Prins P, Coskan H, Heijmen B (2015), "SU-C-BRB-04: Characteristics and
+  # Performance Evaluation of the First Commercial MLC for a Robotic Delivery
+  # System", Med Phys 42(6) (AAPM meeting abstract), doi:10.1118/1.4923807.
+  # A depth of 10 cm is the depth of the target in a phantom of 100 mm radius.
+  # Project choices, not from the source: using the value of the 20 mm cone
+  # for the 30 mm field above, and using it at every depth.
+  # TODO(verify): penumbra of a 30 mm field at 10 cm depth from a full paper.
+  penumbra:
+    width_mm: 2.9
+    levels: [0.80, 0.20]
+
+  # Attenuation per mm of depth below the phantom surface, as one exponential.
+  # Source: this project's own fit, not a published coefficient. It is
+  # ln(0.684 / 0.269) / 200 mm = 0.00467 per mm, from the tissue-phantom
+  # ratios of the 30 mm collimator at depths of 10 cm and 30 cm in Table 1 of
+  # Sharma SC, Ott JT, Williams JB, Dickow D (2007), "Commissioning and
+  # acceptance testing of a CyberKnife linear accelerator", J Appl Clin Med
+  # Phys 8(3):2473, doi:10.1120/jacmp.v8i3.2473. The same fit to the 60 mm and
+  # 5 mm columns of that table gives 0.0046 and 0.0050 per mm. Those ratios
+  # exclude the inverse-square fall-off, which the model applies separately.
+  # They are normalised at 1.5 cm, the nominal depth of maximum dose; the
+  # build-up at shallower depths is not modelled, so the dose in the first
+  # 15 mm below the surface is overstated.
+  # TODO(verify): the fit, against the full table of the publication.
+  attenuation_per_mm: 0.0047
+
+metric:
+  # The centre of a dose distribution on a film is the centroid of the region
+  # above this fraction of the film's maximum.
+  # Source: a centroid method with a 70 % threshold on two orthogonal films.
+  # Antypas C, Pantelis E (2008), "Performance evaluation of a CyberKnife G4
+  # image-guided robotic stereotactic radiosurgery system", Phys Med Biol
+  # 53(17):4697-4718, doi:10.1088/0031-9155/53/17/016; and Wang L, Descovich
+  # M, Wilcox EE, Yang J, Cohen AB, et al. (2025; online 2024), "AAPM task
+  # group report 135.B: Quality assurance for robotic radiosurgery", Med Phys
+  # 52(1):45-76, doi:10.1002/mp.17478 ("70% isodose line is often used").
+  isodose_level: 0.70
+
+  # Blur metric: the distance between these two levels of a film, upper
+  # first, each a fraction of the film's maximum. Not the penumbra of one
+  # beam, which beam.penumbra states between other levels.
+  # Source: project choice, made on measurements with this model.
+  # The 20 % level of a many-beam isocentric dose lies about 25 mm from the
+  # centre, in the tail where the beams fan apart, so a width that reaches
+  # down to it is mostly geometry; the 50 % level lies on the dose edge.
+  # Measured on the films of the 140-beam plan for a registration noise of
+  # 0, 0.5, 1.0 and 1.5 mm per axis, mean of four seeds: the 80-50 % width
+  # is 2.82, 2.90, 3.08 and 3.34 mm, a rise of 18 % with 0.05 mm of scatter
+  # across the seeds at 1.5 mm; the 80-20 % width is 10.51, 10.58, 10.74 and
+  # 10.96 mm, a rise of 4 % with 0.13 mm of scatter.
+  penumbra_levels: [0.80, 0.50]
+
+target:
+  # Radius of the ball target at the target centre.
+  # Source: illustrative, chosen for this project as the radius of the field
+  # above, so that the planned 70 % isodose just encloses the whole ball, as
+  # the plan of Antypas and Pantelis (2008, cited above) is built: with the
+  # node set of nodes.yaml and equal beam weights, the lowest dose in a voxel
+  # of the ball is 74 % of the planned maximum. Not the size of the target of
+  # any commercial phantom.
+  # TODO(verify): ball diameter if a specific phantom is ever modelled.
+  radius_mm: 15.0
+
+  # Side of the cubic voxels on which the dose in the ball is sampled.
+  # Source: project choice.
+  voxel_mm: 1.0
+
+films:
+  # Each film is a square through the target centre whose sides are twice
+  # this half width. Pixel centres lie at whole multiples of the pixel size
+  # from the target centre, so the half width must be a whole number of
+  # pixels of either size.
+  # Source: project choice, large enough for the planned dose to fall below
+  # the lower penumbra level inside the film and small enough for the film to
+  # lie inside the phantom. Not the size of any film or cassette.
+  half_width_mm: 40.0
+
+  # Pixel size of the films that are analysed (Monte Carlo runs) and of the
+  # films that are shown. Source: project choices, not the resolution of any
+  # film scanner.
+  analysis_pixel_mm: 1.0
+  display_pixel_mm: 0.25
+
+  # The two axes of the target frame that each film spans: u first, then v.
+  # The axial film lies in the plane perpendicular to the superior-inferior
+  # axis y, so it spans x (left-right) and z (anterior-posterior). The
+  # sagittal film lies in the plane perpendicular to the left-right axis x,
+  # so it spans y (superior-inferior) and z (anterior-posterior). The
+  # left-right offset is therefore read from the axial film alone, the
+  # superior-inferior offset from the sagittal film alone, and the
+  # anterior-posterior offset, which both films see, is the mean of the two.
+  # Source: the two orthogonal films of the published test lie in axial and
+  # sagittal planes (Antypas and Pantelis 2008, cited above); Ho, Antony and
+  # Adler (2009, cited above) name them by the axes they span,
+  # anterior-left and anterior-superior. The planes follow from those names
+  # and the axes of docs/frames.md; which axis is u and which is v on each
+  # film is a project choice.
+  planes:
+    - name: axial
+      axes: [x, z]
+    - name: sagittal
+      axes: [y, z]

@@ -46,3 +46,16 @@ localization:
   # about half this width on the project page.
   # Source: layout choice made for this project's figures.
   size_px: [1800, 760]
+
+# Planned dose on the virtual films of dose.yaml, at the display pixel size:
+# one panel per film, on one colour scale.
+dose_plan:
+  # Width and height of the image, drawn at 200 px per inch like the figure
+  # above. The height leaves each film panel square.
+  # Source: layout choice made for this project's figures.
+  size_px: [1800, 900]
+
+  # Distance between neighbouring ticks on both axes of a film.
+  # Source: layout choice; the films of dose.yaml reach 40 mm from the target
+  # centre, so this gives five ticks per axis.
+  tick_step_mm: 20.0

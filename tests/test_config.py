@@ -16,6 +16,7 @@ from pydantic import ValidationError
 from scipy.spatial.transform import Rotation
 
 from radotester.configio import ConfigModel, PoseConfig
+from radotester.dose.model import load_dose_config
 from radotester.imaging.model import load_imaging_config
 from radotester.kinematics.model import (
     JOINT_COUNT,
@@ -43,6 +44,7 @@ LOADERS: dict[str, Loader] = {
     "imaging.yaml": load_imaging_config,
     "scene.yaml": load_scene_config,
     "figures.yaml": load_figures_config,
+    "dose.yaml": load_dose_config,
 }
 
 # One real number of every kind the robot and node files hold: table entries,

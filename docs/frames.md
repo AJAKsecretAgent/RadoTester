@@ -67,6 +67,20 @@ through it. Only the phantom can be elsewhere: `T_room_target` is where a
 setup really puts the target frame, and it is the identity when the setup is
 perfect.
 
+For a patient lying on the back with the head toward +y, the axes of the room
+frame, and of the target frame of a phantom at its planned pose, are the
+anatomical axes: x is the left-right axis (+x toward the patient's left), y
+the superior-inferior axis (+y toward the head) and z the anterior-posterior
+axis (+z toward the front, which is up).
+
+The two virtual films of `configs/dose.yaml` pass through the target centre
+and are fixed in the target frame. The axial film is perpendicular to the
+superior-inferior axis and spans x and z; the sagittal film is perpendicular
+to the left-right axis and spans y and z. Both hold the anterior-posterior
+axis z, so the end-to-end test reads the left-right offset from the axial
+film alone, the superior-inferior offset from the sagittal film alone and the
+anterior-posterior offset as the mean of the two.
+
 ## Imager sightlines
 
 A node is not allowed where the linac would block an imager: inside a cone of
@@ -112,6 +126,45 @@ whose z component is zero: a positive tilt about x leans the beam toward tool
 -y, and a positive tilt about y leans it toward tool +x. Roll about the beam
 axis is not modelled, because a rotationally symmetric beam does not change
 under it.
+
+### The alignment laser
+
+Two axes leave the tool: the radiation beam and the alignment laser, which is
+used to calibrate the path and to verify it. By convention the laser lies along
+the nominal tool z axis of the real arm, starting at the nominal tool origin.
+Its pose error therefore carries every arm error (encoder offsets, link
+lengths, twists and offsets) and none of the tool error: `tool_offset_mm` and
+`tool_tilt_rad` are the pose of the radiation source relative to the laser,
+`T_tool_source` above.
+
+Path calibration is done with the laser. The correction it records at each
+node is the pose error of the laser axis at calibration time, so it removes an
+arm error that has not changed since and never removes a tool error. The
+correction is subtracted to first order: translation from translation and
+rotation vector from rotation vector.
+
+## Delivered beams
+
+A delivered beam is the pose of its source frame in the frame of the true
+target, `T_target_source`: the origin is the source and +z the beam axis.
+Under image guidance the target is localised before every node, the planned
+beam (the nominal tool pose of the node relative to the planned target, which
+is the room frame) is re-aimed to follow the estimate, and the pose error of
+the radiation axis is then applied in the room frame as stated above:
+
+```
+T_target_source = inverse(T_room_target) · E_i ( T_room_target_estimate_i · T_room_tool_i )
+```
+
+where `E_i` displaces a pose by the residual arm pose error of node i. That
+error is taken at the planned posture; the small change of posture that
+re-aiming needs is neglected, which holds for target offsets of millimetres
+and rotations of a few degrees: what is left out is of the order of the pose
+error times the rotation of the target.
+
+The miss of a beam is the point of its axis closest to the target centre,
+given by its components along the x and y axes of that beam's own source
+frame, in millimetres.
 
 ## Detector coordinates
 

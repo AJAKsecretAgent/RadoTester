@@ -14,7 +14,14 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 import radotester.imaging
-from radotester.errors.imaging import ImagingError, localize_target, perturbed_cameras
+from radotester.errors.imaging import (
+    ImagingError,
+    LocalizationNoise,
+    draw_localization_noise,
+    localize_target,
+    localize_with_noise,
+    perturbed_cameras,
+)
 from radotester.imaging.localization import estimate_target_pose, image_points
 from radotester.imaging.model import ImagingModel
 from radotester.imaging.projection import on_detector, project_points
@@ -124,7 +131,13 @@ def error_with(
         pixel_noise_px,
         registration_noise_mm,
         registration_noise_rad,
+        np.zeros(3),
     )
+
+
+def biased(bias_mm: FloatArray) -> ImagingError:
+    """Return the error of a two-camera system whose only fault is a bias."""
+    return replace(ImagingError.none(2), registration_bias_mm=bias_mm)
 
 
 def one_camera(index: int, vector: FloatArray) -> FloatArray:
@@ -260,6 +273,7 @@ def test_perfect_imaging_error_is_zero_for_every_camera() -> None:
     assert error.pixel_noise_px == 0.0
     assert error.registration_noise_mm == 0.0
     assert error.registration_noise_rad == 0.0
+    assert np.array_equal(error.registration_bias_mm, np.zeros(3))
 
 
 @pytest.mark.parametrize(
@@ -277,7 +291,12 @@ def test_imaging_error_rejects_mismatched_shapes(
 ) -> None:
     with pytest.raises(ValueError, match="expected shape") as raised:
         ImagingError(
-            np.zeros(translation_shape), np.zeros(rotation_shape), 0.0, 0.0, 0.0
+            np.zeros(translation_shape),
+            np.zeros(rotation_shape),
+            0.0,
+            0.0,
+            0.0,
+            np.zeros(3),
         )
     assert str(raised.value) == message
 
@@ -320,7 +339,9 @@ def test_imaging_error_rejects_camera_rows_that_are_not_finite(
 
 
 def test_imaging_error_keeps_each_noise_level_in_its_own_field() -> None:
-    error = ImagingError(np.zeros((2, 3)), np.zeros((2, 3)), 0.5, 0.25, 0.125)
+    error = ImagingError(
+        np.zeros((2, 3)), np.zeros((2, 3)), 0.5, 0.25, 0.125, np.zeros(3)
+    )
 
     assert error.pixel_noise_px == 0.5
     assert error.registration_noise_mm == 0.25
@@ -971,6 +992,7 @@ def test_localisation_follows_the_documented_steps_and_random_stream(
         pixel_noise_px=0.3,
         registration_noise_mm=0.2,
         registration_noise_rad=4.0e-3,
+        registration_bias_mm=np.zeros(3),
     )
     reference = np.random.default_rng(SEED)
     detector_noise = reference.standard_normal((2, 4, 2))
@@ -1082,3 +1104,293 @@ def test_the_random_stream_consumed_does_not_depend_on_the_noise_levels(
 
     assert rng.bit_generator.state == reference.bit_generator.state
     assert rng.standard_normal() == reference.standard_normal()
+
+
+# --- Registration bias ------------------------------------------------------------
+
+
+def test_registration_bias_shifts_the_estimated_position_and_nothing_else(
+    imaging: ImagingModel,
+) -> None:
+    # With no other error the fit returns the true pose, so the estimate is
+    # the true pose with the bias added to its position in the room frame,
+    # whatever the orientation of the target.
+    T_room_target = pose(np.array([0.5, -0.4, 0.3]), np.array([12.0, -30.0, 25.0]))
+    bias_mm = np.array([0.7, -1.3, 0.4])
+
+    T_room_target_estimate = localize_target(
+        imaging,
+        T_room_target,
+        biased(bias_mm),
+        np.random.default_rng(SEED),
+    )
+
+    np.testing.assert_allclose(
+        T_room_target_estimate[:3, 3],
+        np.array([12.7, -31.3, 25.4]),
+        rtol=0.0,
+        atol=ROUND_OFF_MM,
+    )
+    np.testing.assert_allclose(
+        T_room_target_estimate[:3, :3], T_room_target[:3, :3], rtol=0.0, atol=ROUND_OFF
+    )
+
+
+@pytest.mark.parametrize("bias", [np.zeros(2), np.zeros((1, 3)), np.zeros((2, 3))])
+def test_imaging_error_rejects_a_bias_that_is_not_one_3_vector(
+    bias: FloatArray,
+) -> None:
+    with pytest.raises(ValueError, match="registration_bias_mm: expected shape"):
+        biased(bias)
+
+
+def test_imaging_error_rejects_a_bias_that_is_not_finite_and_freezes_it() -> None:
+    with pytest.raises(ValueError, match="registration_bias_mm: every value"):
+        biased(np.array([0.0, float("nan"), 0.0]))
+    bias_mm = np.array([0.1, 0.2, 0.3])
+
+    error = biased(bias_mm)
+
+    bias_mm[0] = 9.0
+    assert error.registration_bias_mm[0] == 0.1
+    assert not error.registration_bias_mm.flags.writeable
+
+
+# --- Acquisitions in a batch, with explicit noise ---------------------------------
+
+# An imaging chain with every error but the bias, as localisation stood before
+# the bias and the batch were added.
+BUSY_ERROR = error_with(
+    camera_translation_mm=np.array([[0.4, -0.3, 0.2], [-0.1, 0.5, 0.3]]),
+    camera_rotation_rad=np.array([[1e-3, -2e-3, 5e-4], [-8e-4, 3e-4, 1e-3]]),
+    pixel_noise_px=0.3,
+    registration_noise_mm=0.2,
+    registration_noise_rad=4.0e-3,
+)
+BUSY_TARGET = pose(np.array([0.05, -0.1, 0.08]), np.array([12.0, -30.0, 25.0]))
+ACQUISITION_COUNT = 5
+
+
+def one_acquisition_by_steps(
+    model: ImagingModel,
+    error: ImagingError,
+    detector: FloatArray,
+    registration: tuple[FloatArray, FloatArray],
+) -> FloatArray:
+    """Return the estimate of ``BUSY_TARGET`` in one acquisition, without the bias.
+
+    This is localisation as it was before acquisitions were batched, written
+    out with the single-acquisition building blocks: ``detector``, shape
+    (n_cameras, n_fiducials, 2), and the position and rotation draws of
+    ``registration``, shape (3,) each, are unit-variance noise.
+    """
+    fiducials_room_mm = transform_points(BUSY_TARGET, model.fiducials_mm)
+    pixels_px = np.stack(
+        [
+            project_points(camera, fiducials_room_mm)
+            for camera in perturbed_cameras(model.cameras, error)
+        ]
+    )
+    pixels_px = pixels_px + detector * error.pixel_noise_px
+    T_room_target_fit = fit_rigid_transform(
+        model.fiducials_mm, triangulate(model.cameras, pixels_px)
+    )
+    position_noise_mm = registration[0] * error.registration_noise_mm
+    rotation_noise_rad = registration[1] * error.registration_noise_rad
+    return make_transform(
+        rotation_from_vector(rotation_noise_rad) @ T_room_target_fit[:3, :3],
+        T_room_target_fit[:3, 3] + position_noise_mm,
+    )
+
+
+@pytest.mark.parametrize("error", [BUSY_ERROR, ImagingError.none(2)])
+def test_one_localisation_is_bit_for_bit_what_it_was_before_bias_and_batch(
+    imaging: ImagingModel, error: ImagingError
+) -> None:
+    # Three calls in a row on one generator: every pose, and the state the
+    # generator is left in, must match the steps taken one acquisition at a
+    # time with a zero bias nowhere in them.
+    rng = np.random.default_rng(SEED)
+    reference = np.random.default_rng(SEED)
+
+    for _ in range(3):
+        T_room_target_estimate = localize_target(imaging, BUSY_TARGET, error, rng)
+
+        detector = reference.standard_normal((2, 4, 2))
+        registration = (reference.standard_normal(3), reference.standard_normal(3))
+        expected = one_acquisition_by_steps(imaging, error, detector, registration)
+        assert T_room_target_estimate.tobytes() == expected.tobytes()
+    assert rng.standard_normal() == reference.standard_normal()
+
+
+def test_noise_is_drawn_as_detector_then_position_then_rotation(
+    imaging: ImagingModel,
+) -> None:
+    reference = np.random.default_rng(SEED)
+    detector = reference.standard_normal((ACQUISITION_COUNT, 2, 4, 2))
+    position = reference.standard_normal((ACQUISITION_COUNT, 3))
+    rotation = reference.standard_normal((ACQUISITION_COUNT, 3))
+
+    noise = draw_localization_noise(
+        np.random.default_rng(SEED), imaging, ACQUISITION_COUNT
+    )
+
+    assert len(noise) == ACQUISITION_COUNT
+    assert np.array_equal(noise.detector, detector)
+    assert np.array_equal(noise.position, position)
+    assert np.array_equal(noise.rotation, rotation)
+    assert not noise.detector.flags.writeable
+
+
+@pytest.mark.parametrize(
+    ("detector_shape", "position_shape", "rotation_shape"),
+    [
+        ((5, 2, 4, 3), (5, 3), (5, 3)),
+        ((2, 4, 2), (1, 3), (1, 3)),
+        ((5, 2, 4, 2), (4, 3), (5, 3)),
+        ((5, 2, 4, 2), (5, 3), (5, 2)),
+        ((5, 2, 4, 2), (5, 3), (3,)),
+    ],
+)
+def test_localization_noise_rejects_arrays_that_do_not_share_one_count(
+    detector_shape: tuple[int, ...],
+    position_shape: tuple[int, ...],
+    rotation_shape: tuple[int, ...],
+) -> None:
+    with pytest.raises(ValueError, match="expected shape"):
+        LocalizationNoise(
+            np.zeros(detector_shape), np.zeros(position_shape), np.zeros(rotation_shape)
+        )
+
+
+def test_each_acquisition_of_a_batch_is_the_single_acquisition_with_its_noise(
+    imaging: ImagingModel,
+) -> None:
+    noise = draw_localization_noise(
+        np.random.default_rng(SEED), imaging, ACQUISITION_COUNT
+    )
+
+    estimates = localize_with_noise(imaging, BUSY_TARGET, BUSY_ERROR, noise)
+
+    assert estimates.shape == (ACQUISITION_COUNT, 4, 4)
+    for index, estimate in enumerate(estimates):
+        expected = one_acquisition_by_steps(
+            imaging,
+            BUSY_ERROR,
+            noise.detector[index],
+            (noise.position[index], noise.rotation[index]),
+        )
+        np.testing.assert_allclose(
+            estimate[:3, 3], expected[:3, 3], rtol=0.0, atol=ROUND_OFF_MM
+        )
+        np.testing.assert_allclose(
+            estimate[:3, :3], expected[:3, :3], rtol=0.0, atol=ROUND_OFF
+        )
+        assert np.array_equal(estimate[3], [0.0, 0.0, 0.0, 1.0])
+
+
+def test_acquisitions_with_noise_differ_and_the_same_noise_reproduces_them(
+    imaging: ImagingModel,
+) -> None:
+    # Every pair of acquisitions is apart by far more than round-off: the
+    # registration noise alone is 0.2 mm per axis.
+    noise = draw_localization_noise(
+        np.random.default_rng(SEED), imaging, ACQUISITION_COUNT
+    )
+    copy = LocalizationNoise(noise.detector, noise.position, noise.rotation)
+
+    estimates = localize_with_noise(imaging, BUSY_TARGET, BUSY_ERROR, noise)
+    again = localize_with_noise(imaging, BUSY_TARGET, BUSY_ERROR, copy)
+
+    position_mm = estimates[:, :3, 3]
+    apart_mm = np.linalg.norm(position_mm[:, None] - position_mm[None], axis=-1)
+    assert np.all(apart_mm[~np.eye(ACQUISITION_COUNT, dtype=bool)] > 1e-3)
+    assert estimates.tobytes() == again.tobytes()
+
+
+def test_noise_of_the_same_kind_differs_between_acquisitions_of_one_batch(
+    imaging: ImagingModel,
+) -> None:
+    # Detector noise alone, then registration noise alone: each must reach
+    # every acquisition with its own values, not the first acquisition's.
+    noise = draw_localization_noise(
+        np.random.default_rng(SEED), imaging, ACQUISITION_COUNT
+    )
+    for error in (
+        error_with(pixel_noise_px=0.3),
+        error_with(registration_noise_mm=0.2),
+        error_with(registration_noise_rad=4.0e-3),
+    ):
+        estimates = localize_with_noise(imaging, BUSY_TARGET, error, noise)
+
+        apart = np.abs(estimates[1:] - estimates[0]).max(axis=(1, 2))
+        assert np.all(apart > 1e-6)
+
+
+def test_zero_noise_draws_give_the_noise_free_estimate_in_every_acquisition(
+    imaging: ImagingModel,
+) -> None:
+    # The standard deviations are not zero here: the draws are.
+    silent = LocalizationNoise(
+        np.zeros((ACQUISITION_COUNT, 2, 4, 2)),
+        np.zeros((ACQUISITION_COUNT, 3)),
+        np.zeros((ACQUISITION_COUNT, 3)),
+    )
+    expected = one_acquisition_by_steps(
+        imaging, BUSY_ERROR, np.zeros((2, 4, 2)), (np.zeros(3), np.zeros(3))
+    )
+
+    estimates = localize_with_noise(imaging, BUSY_TARGET, BUSY_ERROR, silent)
+
+    assert estimates.shape == (ACQUISITION_COUNT, 4, 4)
+    for estimate in estimates:
+        np.testing.assert_allclose(
+            estimate[:3, 3], expected[:3, 3], rtol=0.0, atol=ROUND_OFF_MM
+        )
+        np.testing.assert_allclose(
+            estimate[:3, :3], expected[:3, :3], rtol=0.0, atol=ROUND_OFF
+        )
+
+
+def test_the_bias_is_common_to_every_acquisition_of_a_batch(
+    imaging: ImagingModel,
+) -> None:
+    noise = draw_localization_noise(
+        np.random.default_rng(SEED), imaging, ACQUISITION_COUNT
+    )
+    bias_mm = np.array([0.7, -1.3, 0.4])
+    biased = replace(BUSY_ERROR, registration_bias_mm=bias_mm)
+
+    unbiased_estimates = localize_with_noise(imaging, BUSY_TARGET, BUSY_ERROR, noise)
+    estimates = localize_with_noise(imaging, BUSY_TARGET, biased, noise)
+
+    np.testing.assert_allclose(
+        estimates[:, :3, 3] - unbiased_estimates[:, :3, 3],
+        np.tile(bias_mm, (ACQUISITION_COUNT, 1)),
+        rtol=0.0,
+        atol=ROUND_OFF_MM,
+    )
+    assert np.array_equal(estimates[:, :3, :3], unbiased_estimates[:, :3, :3])
+
+
+def test_noise_drawn_for_another_fiducial_layout_is_refused(
+    imaging: ImagingModel,
+) -> None:
+    three_fiducials = replace(imaging, fiducials_mm=imaging.fiducials_mm[:3])
+    noise = draw_localization_noise(np.random.default_rng(SEED), three_fiducials, 2)
+
+    with pytest.raises(ValueError, match="detector draws of shape"):
+        localize_with_noise(imaging, BUSY_TARGET, BUSY_ERROR, noise)
+
+
+def test_a_localisation_that_raises_draws_nothing_from_the_generator(
+    imaging: ImagingModel,
+) -> None:
+    # A target 1 m along room y is imaged off both detectors.
+    rng = np.random.default_rng(SEED)
+    far_away = pose(np.zeros(3), np.array([0.0, 1000.0, 0.0]))
+
+    with pytest.raises(ValueError, match="off the detector"):
+        localize_target(imaging, far_away, BUSY_ERROR, rng)
+
+    assert rng.standard_normal() == np.random.default_rng(SEED).standard_normal()

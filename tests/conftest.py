@@ -15,6 +15,7 @@ from radotester.kinematics.model import IKSettings, RobotModel
 from radotester.nodes.nodeset import NodeConfig, NodeSet
 from radotester.nodes.planning import NodePlan
 from radotester.room import Room, load_room
+from radotester.simulation import Simulator, load_simulator
 from radotester.transforms import FloatArray
 from radotester.viz.scene import RoomLayout, build_scene, build_solids
 from radotester.viz.scene_config import SceneConfig
@@ -40,6 +41,12 @@ def config_dir() -> Path:
 def room() -> Room:
     """Return the shipped installation as the library assembles it."""
     return load_room(CONFIG_DIR)
+
+
+@pytest.fixture(scope="session")
+def simulator() -> Simulator:
+    """Return the shipped simulator, with its planned dose, as the library loads it."""
+    return load_simulator(CONFIG_DIR)
 
 
 @pytest.fixture(scope="session")

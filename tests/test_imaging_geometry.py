@@ -19,7 +19,11 @@ from radotester.imaging.projection import (
     project_points,
     source_directions,
 )
-from radotester.imaging.registration import fit_rigid_transform, points_are_collinear
+from radotester.imaging.registration import (
+    fit_rigid_transform,
+    fit_rigid_transforms,
+    points_are_collinear,
+)
 from radotester.imaging.triangulation import triangulate
 from radotester.transforms import (
     FloatArray,
@@ -788,3 +792,51 @@ def test_collinearity_is_judged_on_the_points_not_on_their_place_in_space() -> N
 
     assert points_are_collinear(np.vstack([on_one_line, third_on_line]))
     assert not points_are_collinear(np.vstack([on_one_line, third_off_line]))
+
+
+def test_batched_rigid_fit_is_the_single_fit_of_each_measurement() -> None:
+    # Noisy measurements, some mirrored so that the reflection guard has work
+    # to do, in a batch of two rows of three.
+    rng = np.random.default_rng(7)
+    reference_mm = rng.normal(0.0, 20.0, (5, 3))
+    measured_mm = reference_mm + rng.normal(0.0, 5.0, (2, 3, 5, 3))
+    measured_mm[1] *= np.array([1.0, 1.0, -1.0])
+
+    T_measured_reference = fit_rigid_transforms(reference_mm, measured_mm)
+
+    assert T_measured_reference.shape == (2, 3, 4, 4)
+    for index in np.ndindex(2, 3):
+        expected = fit_rigid_transform(reference_mm, measured_mm[index])
+        np.testing.assert_allclose(
+            T_measured_reference[index], expected, rtol=0.0, atol=1e-10
+        )
+        assert np.linalg.det(T_measured_reference[index][:3, :3]) > 0.0
+
+
+def test_batched_rigid_fit_of_one_measurement_is_the_single_fit_bit_for_bit() -> None:
+    rng = np.random.default_rng(8)
+    reference_mm = rng.normal(0.0, 20.0, (4, 3))
+    measured_mm = reference_mm + rng.normal(0.0, 5.0, (4, 3))
+
+    T_measured_reference = fit_rigid_transforms(reference_mm, measured_mm[None])
+
+    expected = fit_rigid_transform(reference_mm, measured_mm)
+    assert T_measured_reference[0].tobytes() == expected.tobytes()
+
+
+@pytest.mark.parametrize("measured_shape", [(2, 5, 3), (2, 4, 2), (3,)])
+def test_batched_rigid_fit_rejects_measurements_of_another_layout(
+    measured_shape: tuple[int, ...],
+) -> None:
+    with pytest.raises(ValueError, match="measured_mm: expected shape"):
+        fit_rigid_transforms(np.eye(4, 3), np.zeros(measured_shape))
+
+
+def test_batched_rigid_fit_keeps_the_checks_of_the_single_fit() -> None:
+    line_mm = np.outer(np.arange(4.0), [1.0, 2.0, 3.0])
+    with pytest.raises(ValueError, match="at least 3 points"):
+        fit_rigid_transforms(np.eye(3)[:2], np.zeros((6, 2, 3)))
+    with pytest.raises(ValueError, match="must not all lie on one line"):
+        fit_rigid_transforms(line_mm, np.zeros((6, 4, 3)))
+    with pytest.raises(ValueError, match="measured_mm: every value must be finite"):
+        fit_rigid_transforms(np.eye(4, 3), np.full((6, 4, 3), np.nan))

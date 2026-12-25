@@ -13,10 +13,10 @@
 # whole plane at the height of the arm base, whatever the size of the patch
 # drawn.
 #
-# Everything else (colours, image, camera, lighting, the drawn floor patch and
-# its grid, node markers, beams, the central rays of the imagers, the target
-# marker inside the phantom, posed_node) affects only how the scene is drawn;
-# no computed result depends on it.
+# Everything else (colours, image, animation, camera, lighting, the drawn
+# floor patch and its grid, node markers, beams, the central rays of the
+# imagers, the target marker inside the phantom, posed_node) affects only how
+# the scene is drawn; no computed result depends on it.
 #
 # The kinematics of the arm, the node set, the couch top height, and the
 # imager poses and detector sizes are read from robot.yaml, nodes.yaml and
@@ -35,6 +35,23 @@ image:
   height_px: 1000
   antialias_samples: 8
   shadow_map_px: 4096
+
+# Animation of the arm stepping from node to node, one frame per node with
+# the beam of that node highlighted, written as a looping GIF for the project
+# page. The frames are drawn from the viewpoint of the hero image, with its
+# sampling quality and at its aspect, but smaller: width_px by height_px. The
+# first frame is the hero's node (posed_node); each next frame is the node not
+# yet shown whose planned joint angles are nearest (Euclidean distance over
+# the six angles), so the arm moves in small steps. frame_count nodes are
+# shown, each for frame_duration_ms, which must be a whole number of
+# hundredths of a second (the unit a GIF file holds).
+# Source: chosen for this project's page, to keep the file well under 4 MB;
+# with these values it is about 0.6 MB.
+animation:
+  width_px: 720
+  height_px: 450
+  frame_count: 48
+  frame_duration_ms: 120
 
 # Viewpoint: on the +x side of the couch, a little toward its foot end and
 # above the arm, so that the arm is seen nearly side-on. From there the X-ray

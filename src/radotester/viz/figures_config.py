@@ -10,7 +10,13 @@ from pathlib import Path
 from typing import Annotated, Self
 
 import numpy as np
-from pydantic import Field, NonNegativeFloat, PositiveInt, model_validator
+from pydantic import (
+    Field,
+    NonNegativeFloat,
+    PositiveFloat,
+    PositiveInt,
+    model_validator,
+)
 
 from radotester.configio import ConfigModel, load_config
 from radotester.montecarlo.localization import RoomAxis, SweepSettings
@@ -49,10 +55,22 @@ class LocalizationFigureConfig(ConfigModel):
         return self
 
 
+class DoseFigureConfig(ConfigModel):
+    """Size and axis ticks of the planned dose figure as written in YAML.
+
+    ``size_px`` is the width and height of the image and ``tick_step_mm`` the
+    distance in mm between neighbouring ticks on both axes of a film.
+    """
+
+    size_px: tuple[PositiveInt, PositiveInt]
+    tick_step_mm: PositiveFloat
+
+
 class FiguresConfig(ConfigModel):
     """Schema of ``configs/figures.yaml``."""
 
     localization: LocalizationFigureConfig
+    dose_plan: DoseFigureConfig
 
 
 def load_figures_config(path: Path) -> FiguresConfig:
