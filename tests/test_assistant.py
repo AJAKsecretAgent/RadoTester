@@ -267,6 +267,9 @@ def test_follow_up_sends_the_history_before_the_question() -> None:
         f"Half an answ\n\n{REFUSAL_MESSAGE}",
         "The assistant service took too long to answer. Try again.",
         NO_TEXT_MESSAGE,
+        f" \n{NO_TEXT_MESSAGE}",
+        TRUNCATION_NOTE,
+        f" \n{TRUNCATION_NOTE}\n",
         assistant.UNEXPECTED_FAILURE_MESSAGE,
     ],
 )
@@ -288,6 +291,29 @@ def test_a_shortened_answer_stays_in_the_history() -> None:
     messages = request_of([("What failed?", shortened)])["messages"]
 
     assert messages[1] == {"role": "assistant", "content": shortened}
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        pytest.param(Script(chunks=[" ", "\n"]), id="whitespace-alone"),
+        pytest.param(Script(stop_reason="max_tokens"), id="length-limit-alone"),
+        pytest.param(
+            Script(chunks=[" \n"], stop_reason="max_tokens"),
+            id="length-limit-after-whitespace",
+        ),
+    ],
+)
+def test_turn_without_text_of_the_model_is_not_sent_as_its_earlier_answer(
+    script: Script,
+) -> None:
+    turn = "".join(ask(script))
+
+    (only,) = request_of([("What failed?", turn)])["messages"]
+
+    assert only["role"] == "user"
+    assert only["content"][1]["text"] == QUESTION
+    assert TRUNCATION_NOTE not in json.dumps(only)
 
 
 def test_chunks_pass_through_unchanged() -> None:
@@ -329,6 +355,34 @@ def test_answer_without_any_text_gives_one_fixed_sentence(
     )
 
 
+@pytest.mark.parametrize("stop_reason", ["end_turn", None])
+@pytest.mark.parametrize(
+    "chunks", [[" "], ["\n", "", " \n\t"]], ids=["space", "line-ends"]
+)
+def test_answer_of_whitespace_alone_is_followed_by_the_no_text_sentence(
+    chunks: list[str], stop_reason: str | None
+) -> None:
+    pieces = ask(Script(chunks=chunks, stop_reason=stop_reason))
+
+    assert pieces == [*chunks, NO_TEXT_MESSAGE]
+
+
+@pytest.mark.parametrize(
+    ("stop_reason", "ending"),
+    [("refusal", REFUSAL_MESSAGE), ("max_tokens", TRUNCATION_NOTE)],
+)
+def test_ending_after_whitespace_alone_stands_as_it_does_after_no_text(
+    stop_reason: str, ending: str
+) -> None:
+    assert ask(Script(chunks=[" \n"], stop_reason=stop_reason)) == [" \n", ending]
+
+
+def test_whitespace_before_the_substitute_model_takes_over_needs_no_note() -> None:
+    events = [text_event(" \n"), HANDOVER, text_event("Second model.")]
+
+    assert ask(Script(events=events)) == [" \n", "Second model."]
+
+
 def test_refusal_before_any_text_gives_the_refusal_message_alone() -> None:
     assert ask(Script(stop_reason="refusal")) == [REFUSAL_MESSAGE]
 
@@ -343,6 +397,10 @@ def test_answer_that_reaches_its_length_limit_ends_with_a_note() -> None:
     pieces = ask(Script(chunks=CHUNKS, stop_reason="max_tokens"))
 
     assert pieces == [*CHUNKS, f"\n\n{TRUNCATION_NOTE}"]
+
+
+def test_length_limit_before_any_text_gives_the_note_alone() -> None:
+    assert ask(Script(stop_reason="max_tokens")) == [TRUNCATION_NOTE]
 
 
 @pytest.mark.parametrize(("error", "sentence"), SDK_ERRORS)
@@ -422,12 +480,32 @@ def test_byte_order_mark_at_the_start_of_the_file_is_not_part_of_the_key(
     assert resolve_api_key(tmp_path) == FAKE_KEY
 
 
+def test_carriage_return_before_a_line_end_is_not_part_of_the_key(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    content = f"\r\n{FAKE_KEY}\r\na note about the key\r\n"
+    (tmp_path / "token.txt").write_bytes(content.encode())
+
+    assert resolve_api_key(tmp_path) == FAKE_KEY
+
+
+# Each holds, inside the line, a character that cannot be in a key. From the
+# form feed on, the character is one that ``str.splitlines`` takes for a line
+# end: the line must not be cut there and its first part taken for the key.
 NOT_A_KEY = [
     pytest.param("sk-fake key-for-tests", id="space"),
     pytest.param("sk-fake\tkey-for-tests", id="tab"),
     pytest.param("sk-fake\x07key-for-tests", id="control-character"),
     pytest.param("sk-fake\x00key-for-tests", id="null-character"),
     pytest.param("sk-fake\u00a0key-for-tests", id="no-break-space"),
+    pytest.param("sk-fake\x0ckey-for-tests", id="form-feed"),
+    pytest.param("sk-fake\x0bkey-for-tests", id="vertical-tab"),
+    pytest.param("sk-fake\rkey-for-tests", id="carriage-return-in-mid-line"),
+    pytest.param("sk-fake\x1ckey-for-tests", id="file-separator"),
+    pytest.param("sk-fake\x85key-for-tests", id="next-line"),
+    pytest.param("sk-fake\u2028key-for-tests", id="line-separator"),
+    pytest.param("sk-fake\u2029key-for-tests", id="paragraph-separator"),
     pytest.param("a note, with the key on the next line", id="sentence"),
 ]
 
@@ -629,6 +707,20 @@ def test_sdk_answer_without_text_gives_the_fixed_sentence() -> None:
     assert list(explain(client, CONTEXT, [], QUESTION)) == [NO_TEXT_MESSAGE]
 
 
+def test_sdk_answer_of_whitespace_alone_is_followed_by_the_fixed_sentence() -> None:
+    response = event_stream(server_sent_events(text_block(0, [" ", "\n"]), "end_turn"))
+    client = sdk_client(httpx2.MockTransport(lambda _request: response))
+
+    assert list(explain(client, CONTEXT, [], QUESTION)) == [" ", "\n", NO_TEXT_MESSAGE]
+
+
+def test_sdk_length_limit_without_text_gives_the_note_alone() -> None:
+    response = event_stream(server_sent_events([], "max_tokens"))
+    client = sdk_client(httpx2.MockTransport(lambda _request: response))
+
+    assert list(explain(client, CONTEXT, [], QUESTION)) == [TRUNCATION_NOTE]
+
+
 # What the service's address answers when it is not the service: a stream
 # with an event that is not JSON, an empty body, the page of a network login.
 MALFORMED_EVENT = event_stream(b"event: message_start\ndata: {not json\n\n")
@@ -684,6 +776,9 @@ def test_no_text_of_the_module_names_a_key() -> None:
         "not clinical software",
         "clinical or treatment advice",
         "do not override it",
+        "it reads a node survey",
+        "never say that it reads the test results",
+        "means one of the two",
         "how sure it says it is",
         "a few short paragraphs",
         "Explain each technical term once",

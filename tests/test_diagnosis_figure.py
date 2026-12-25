@@ -119,7 +119,6 @@ def hand_study() -> DiagnosisStudy:
         set_sizes=(300, 100, 100),
         selection=Selection((0.7, 0.8), 0.8, 0.75),
         scores=HeldOutScores(score, score, score, score, score),
-        logistic_iterations=(30, 90),
         confusion=CONFUSION,
         recall=tuple(share(int(CONFUSION[k, k]), 20) for k in range(5)),
         precision=tuple(share(int(CONFUSION[k, k]), 20) for k in range(5)),

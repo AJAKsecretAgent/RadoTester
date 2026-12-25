@@ -195,6 +195,26 @@ FAULT_WORDING: MappingProxyType[str, Wording] = MappingProxyType(
     }
 )
 
+# What the model card found about the pairs of faults that the classifier
+# confuses, by the keys of the two faults. Source: the table of the section
+# "Groups: pairs of faults that this network confuses" of docs/model_card.md,
+# whose numbers ``python -m radotester.diagnose.report configs`` prints.
+# The two faults of each of the first two pairs are equivalent in kind in a
+# node survey: a classifier given only the pattern of the stereo gaps is at
+# the level of a coin for them, and one threshold on the size of the survey
+# does as well as the network. The two faults of the third pair can be
+# separated from a survey in principle: the same classifier on the gap
+# pattern names the right one clearly more often than the network does.
+SAME_IN_KIND_PAIRS: frozenset[frozenset[str]] = frozenset(
+    {
+        frozenset({"tool_offset", "tool_tilt"}),
+        frozenset({"imager_shift_both", "registration_bias"}),
+    }
+)
+SEPARABLE_PAIRS: frozenset[frozenset[str]] = frozenset(
+    {frozenset({"imager_shift_one", "imager_tilt_one"})}
+)
+
 # A machine with nothing broken, as the fault selector and the classifier name it.
 NO_FAULT_WORDING = Wording(
     "No fault: normal working order",

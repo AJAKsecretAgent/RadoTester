@@ -48,8 +48,10 @@ data:
     validation_per_class: 300
     test_per_class: 500
 
-  # Samples per class of the model that the dashboard trains at start-up; no
-  # test set is drawn for it.
+  # Samples per class of the model that the dashboard trains at start-up. The
+  # dashboard draws no test set for it; the report command scores it on the
+  # test set of the full study, where it is weaker than the full model, most
+  # of all on fault-free surveys (see docs/model_card.md).
   # Source: chosen so that the dashboard is ready in under a minute.
   interactive:
     train_per_class: 600

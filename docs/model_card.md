@@ -7,8 +7,10 @@ of it has been checked against a real machine.
 
 The classifier reads one simulated QA measurement, the node survey, and names
 the most likely single fault behind it, out of the faults of this project's
-catalogue. It is a research demonstration of how far such a measurement can
-separate fault classes.
+catalogue. It is a research demonstration of how far one network that reads
+such a measurement separates fault classes. That is a lower bound on what
+the measurement allows: for one pair of faults the survey holds more than
+this network uses (see Groups).
 
 It is not clinical software. It has not been validated on any real machine,
 it must not be used to decide whether a real machine may treat, and it is no
@@ -177,8 +179,8 @@ followed by its absolute value, otherwise fitted exactly like the linear one
 (same training set, same standardisation, same solver and limit), names the
 exact fault in 71.5 % of the test surveys. The network reaches 83.3 %: 11.8
 points more, with intervals that do not overlap, and 97.4 % against 82.5 %
-in top-two accuracy. That is the honest size of the network's advantage over
-a simple model in this study.
+in top-two accuracy. That is the size of the network's advantage over a
+simple model in this study.
 
 The linear regression at 13.8 % is in the table as an explanation and not as
 a yardstick. Most faults occur with either sign or in any direction, so the
@@ -188,11 +190,15 @@ linear in the numbers has nothing to separate the classes with. Giving the
 same model the sizes of the numbers lifts it from 13.8 % to 71.5 %. Comparing
 the network with 13.8 % would overstate what it adds. Both regressions
 stopped by themselves, without a convergence warning, well before the limit
-of 1000 iterations: after 276 to 280 iterations for the linear one and 861
-to 867 for the other in the runs made for this card. The count changed by a
-few iterations between a fit run alone and the same fit run inside the
-study, with the same accuracy, so the report command does not print it. The
-classes are equally frequent, so the majority class is chance.
+of 1000 iterations: after 280 iterations for the linear one and 861 for the
+other as this package fits them, and after 276 and 867 when a separate
+short script fits the same two models on the same rows. The two fits differ
+only in how the rows lie in memory, which changes the round-off of the
+solver. The accuracies agree to the precision printed here: 1242 of the 9000
+test surveys are named rightly by the linear one either way, and 6435
+(package) and 6432 (script) by the other, both 71.5 %. The report command
+does not print the count. The classes are equally frequent, so the majority
+class is chance.
 
 Naming the fault or the other member of a pair that this network confuses
 with it (the "group" of the fault, see below): 95.9 % [95.4 to 96.3], 8628
@@ -325,9 +331,19 @@ fault) for which the right member of the pair is named; a coin gives 50 %.
 - *Network made to choose*: the member of the pair to which the shipped
   network gives the higher probability.
 - *One threshold on size*: a single threshold on one number, the root mean
-  square over the nodes of the beam miss less the laser miss, set on the 3000
-  training surveys of the pair. This is a separate check made for this card
-  with a short script; the report command does not print it.
+  square over the nodes of the beam miss less the laser miss. The threshold
+  is set on the 3000 training surveys of the pair by a decision tree of depth
+  one with the Gini criterion (scikit-learn's default). This is a separate
+  check made for this card with a short script; the report command does not
+  print it. The column depends a little on how the threshold is set. An
+  independent verifier of this card took instead the threshold with the best
+  accuracy on the same training surveys and found 60.9 % [57.8 to 63.9],
+  69.6 % [66.7 to 72.4] and 62.2 % [59.2 to 65.2] for the three pairs, in
+  the order of the table. That is again a separate check that the report
+  command does not print, made with a script that is not in this repository.
+  Nothing said below changes with it: the threshold still does as well as
+  the network or better in the first two pairs, and it stays far below the
+  76.0 % of the boosted trees in the third.
 - *Boosted trees on the gap pattern*: scikit-learn's histogram-based
   gradient boosting with its default settings, trained on the 3000 training
   surveys of the pair and given four numbers only, the stereo gaps less
@@ -354,10 +370,29 @@ here.
 this network, but the survey can separate it in principle. Boosted trees on
 the pattern of the four stereo gaps name the right member in 76.0 % of the
 1000 test surveys, against 59.7 % for the network, and the difference is one
-of kind and not of size, since a threshold on size gives 58.9 %. The audit
-found the same with its own settings of the trees (77.6 % [74.9 to 80.1] on
-these rows) and, in its own simulation with the sizes matched, 75.4 % [73.9
-to 76.9] where a threshold on size gave 49.6 %. The audit also notes what
+of kind and not of size, since a threshold on size gives 58.9 %.
+
+The threshold by itself would not settle that, because the pattern of the
+gaps also grows with the fault: its amplitude (the norm of the four
+numbers, one number per survey) gives 68.4 % [65.5 to 71.2] with the same
+kind of trees. An independent verifier of this card therefore divided the
+four numbers by the size of the miss (the root mean square of the threshold
+column), so that the scale of the fault largely cancels. The gap pattern
+then still names the right member in 71.4 % [68.5 to 74.1] of the 1000 test
+surveys, against 59.6 % [56.5 to 62.6] for the same trees given the size of
+the miss alone. The probe therefore does not measure size alone: with the
+scale removed it stays well above the coin and above the size, and those
+two intervals do not overlap. A part of its 76.0 % may still be size. These
+three numbers of the verifier are a separate check on the study's own rows
+that the report command does not print; the script is not in this
+repository.
+
+The audit made the same check as the probe on these rows with boosted trees
+of its own and reports 77.6 % [74.9 to 80.1]; how its trees were set is not
+recorded here, and its interval overlaps that of the 76.0 %
+[73.3 to 78.5]. In its own simulation with the sizes matched it
+reports 75.4 % [73.9 to 76.9] where a threshold on size gave 49.6 %. Neither
+of the audit's numbers was reproduced here. The audit also notes what
 this rests on: differences between the four gaps of 0.01 mm to 0.03 mm,
 against a gap noise of about 0.009 mm in this simulator. That noise follows
 from the detector noise of the error budget, whose size is this project's
@@ -395,11 +430,18 @@ proof of equivalence, for two reasons that the numbers show.
   cutoff) and no weight exceeds 0.376. For the one-imager pair the residual
   is near zero only because the fit is ill conditioned: it also uses
   directions from about three hundred to a million times weaker than the
-  strongest, with weights of up to 190 and 697. Such a fit writes the
+  strongest, with weights of up to 190 and 697 (the last values listed in
+  those two rows are again round-off near the cutoff). Such a fit writes the
   signatures of one fault as large, nearly cancelling combinations of
   signatures of the other. It does not show that one occurrence of the
   first fault looks like one occurrence of the second, and the boosted
   trees of the first table tell the two apart in three cases out of four.
+  When the fit is cut off at one thousandth of the largest singular value,
+  it keeps five directions and no weight exceeds 0.56, and the residuals are
+  1.4e-3 mm of 0.62 mm and 1.8e-3 mm of 1.06 mm: small, and not zero. For the
+  other two pairs the same cut-off leaves the residuals below 3e-13 mm. (This
+  cut-off fit is a separate check made with a short script; the report
+  command does not print it.)
 - *Pairs that pass the same test and are told apart.* The report command
   applies the same fit to every ordered pair of faults that are not in one
   group. Nine such pairs are fitted at least as closely, relative to the
@@ -488,9 +530,11 @@ a third of machines that have no fault.
 
 The dashboard does not load the model evaluated above. At start-up it trains
 the shipped candidate on fewer simulated surveys: 600 training and 150
-validation samples per class (10800 and 2700 surveys), 15 s to 23 s on the
-shared machine used here; the fit stops after 25 epochs. The report command
-scores that model on the same 9000 test surveys, which it has never seen:
+validation samples per class (10800 and 2700 surveys). On the shared machine
+used here that took 15 s to 23 s when the dashboard was built and 13 s in
+one run made for this revision. The fit stops after 25 epochs. The report
+command scores that model on the same 9000 test surveys, which it has never
+seen:
 
 | | full model | dashboard's model |
 | --- | --- | --- |
@@ -603,7 +647,8 @@ encoder offset. A user of the dashboard meets this model, not the full one.
     uv run python -m radotester.diagnose.report configs
 
 simulates the three data sets, fits every model and prints the numbers of
-this card for the present study: every table, the calibration bins, the
+this card for the present study: every table (but for the column "one
+threshold on the size of the survey", see below), the calibration bins, the
 confusion of the pairs on the validation set, the conditioning of the
 signature fits with the pairs across groups that pass the same test, the
 gap probe, the validation numbers of the abstention, the unanswered share
@@ -615,11 +660,25 @@ Not printed by that command, and stated as such where they appear: the
 numbers of the development run and of the discarded first repetition (they
 need the earlier seed and settings), the check with one threshold on the
 size of the survey and the arithmetic of the size ranges in the section on
-groups (a short script on the same data sets), the iterations of the two
-regressions, the training time of the dashboard's model, and everything
-quoted from the independent audit.
+groups (a short script on the same data sets), the signature fits cut off
+at one thousandth of the largest singular value (a short script on the same
+signatures), the iterations of the two regressions, the training time of
+the dashboard's model, the two checks of the independent verifier in the
+section on groups (the threshold with the best training accuracy, and the
+gap pattern divided by the size of the miss), and everything quoted from the
+independent audit.
 
-RUNTIME_PLACEHOLDER
+Run time: before the additions of this revision the command took 1 min 25 s
+on the ten-core machine used here, with 455 s of processor time. The
+additions are one more regression, fitted beside the other models, the
+signatures of all seventeen faults, the three gap probes, and the
+dashboard's model with a second drawing of the test set. The four runs made
+after the change took between 3 min 50 s and 5 min 10 s, with 755 s to 810 s
+of processor time, but on a machine that other jobs were loading heavily at
+the time (load averages of 23 to 225 on ten cores in the two runs where
+they were recorded). Such a load
+lengthens both times, so these runs do not measure the added time, which
+was not measured on a quiet machine.
 
 ## Related work
 

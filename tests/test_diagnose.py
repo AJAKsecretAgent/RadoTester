@@ -49,8 +49,8 @@ from radotester.diagnose.model import (
     TrainingData,
     diagnose,
     diagnoser_from_model,
+    epoch_count,
     fit_model,
-    iteration_count,
     predict_probabilities,
     shipped_columns,
     train_diagnoser,
@@ -561,8 +561,8 @@ def test_train_diagnoser_fits_the_selected_network_on_the_interactive_sizes(
     ):
         assert np.array_equal(own, their)
     assert trained.threshold == diagnoser.threshold
-    assert iteration_count(trained.model) == trained.pipeline.steps[1][1].n_iter_
-    assert 1 <= iteration_count(trained.model) <= settings.config.model.max_iter
+    assert epoch_count(trained.model) == trained.pipeline.steps[1][1].n_iter_
+    assert 1 <= epoch_count(trained.model) <= settings.config.model.max_iter
 
 
 # --- The metrics ------------------------------------------------------------------
@@ -726,7 +726,7 @@ def test_model_answers_count_the_answers_of_a_hand_example(
     assert [(value.successes, value.total) for value in answers.right_member] == [
         (2, 3)
     ]
-    assert answers.epochs == iteration_count(diagnoser.model)
+    assert answers.epochs == epoch_count(diagnoser.model)
 
 
 def test_group_confidence_sums_the_group_of_the_most_probable_class() -> None:
@@ -974,9 +974,7 @@ def test_study_reports_the_sizes_and_one_value_per_class_bin_and_node_count(
     assert sorted(study.ranked_nodes) == list(range(node_count))
 
 
-def test_study_scores_agree_with_its_confusion_matrix(
-    study: DiagnosisStudy, settings: DiagnosisSettings
-) -> None:
+def test_study_scores_agree_with_its_confusion_matrix(study: DiagnosisStudy) -> None:
     accuracy = study.scores.network.accuracy
 
     assert accuracy.successes == np.trace(study.confusion)
@@ -990,8 +988,6 @@ def test_study_scores_agree_with_its_confusion_matrix(
     assert study.abstention.answered.total == study.set_sizes[2]
     assert study.abstention.accuracy.total == study.abstention.answered.successes
     assert study.scores.logistic_absolute.accuracy.total == study.set_sizes[2]
-    limit = settings.config.model.logistic_max_iter
-    assert all(1 <= count <= limit for count in study.logistic_iterations)
 
 
 def answer_counts(answers: ModelAnswers) -> list[tuple[int, int]]:
@@ -1097,7 +1093,6 @@ def test_summary_states_the_sizes_the_accuracy_and_every_class(
         np.count_nonzero(study.calibration.counts)
     )
     assert sum(line.startswith("validation at the threshold") for line in lines) == 1
-    assert sum(line.startswith("iterations of the logistic") for line in lines) == 1
     assert sum(line.startswith("called no_fault with a fault") for line in lines) == 1
 
 

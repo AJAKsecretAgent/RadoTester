@@ -8,10 +8,13 @@ that value, one number per item and in their order.
 import math
 import os
 from collections.abc import Sequence
+from concurrent.futures import ProcessPoolExecutor
+from typing import Any
 
 import numpy as np
 import pytest
 
+from radotester.montecarlo import parallel
 from radotester.montecarlo.parallel import RunSettings, map_chunks
 
 # Twenty-three items: a prime number, so no chunk size above one divides it
@@ -89,3 +92,25 @@ def test_the_shared_value_reaches_every_chunk() -> None:
 
     for chunk, other in zip(doubled, tripled, strict=True):
         assert np.array_equal(1.5 * chunk, other)
+
+
+def test_workers_are_started_afresh_whatever_the_platform_would_choose(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The pool is the real one; it only records how it was asked for.
+    asked: list[dict[str, Any]] = []
+
+    class RecordingPool(ProcessPoolExecutor):
+        def __init__(self, **settings: Any) -> None:
+            asked.append(settings)
+            super().__init__(**settings)
+
+    monkeypatch.setattr(parallel, "ProcessPoolExecutor", RecordingPool)
+
+    chunks = map_chunks(np.multiply, FACTOR, ITEMS, RunSettings(2, 6))
+
+    (settings,) = asked
+    assert parallel.START_METHOD == "spawn"
+    assert settings["mp_context"].get_start_method() == "spawn"
+    assert settings["max_workers"] == 2
+    assert np.array_equal(np.concatenate(chunks), FACTOR * np.array(ITEMS))

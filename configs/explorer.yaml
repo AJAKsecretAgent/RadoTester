@@ -1,0 +1,273 @@
+# The explorer: the data files that scripts/export_explorer.py writes into
+# docs/explorer/data/ for the static page of docs/explorer/. Nothing here is a
+# property of the machine. Every number that the page shows is computed by
+# the package from the other files of this folder; this file holds only the
+# seeds, how the numbers are written, which scenarios the page picks out, and
+# passages quoted word for word from other files of the project.
+#
+# What is computed with which file: the machine and its plan from robot.yaml,
+# nodes.yaml, imaging.yaml, scene.yaml and dose.yaml; the error budget from
+# errors.yaml; the faults and their ranges from faults.yaml; the tests from
+# qa_tolerances.yaml; the coverage analysis and the grid of magnitudes of
+# every fault from coverage.yaml; the classifier from diagnosis.yaml; the
+# error budget study, the end-to-end histogram and the comparison of a
+# systematic with a random error from figures.yaml.
+
+# Seed of the one machine that every scenario of the page shares: the draw of
+# its error sources, the noise of its deliveries and of its node survey, and
+# the direction, sign or choice that each fault leaves open. It is used as
+# the seed of the dashboard is (app/dashboard_model.py, seed_streams), so a
+# scenario is the page of the dashboard at this seed, every slider at 1, with
+# that fault at that magnitude.
+# Source: the first seed of the dashboard (FIRST_SEED), so that the page and
+# the dashboard start from the same machine. It was not chosen for what the
+# scenarios show; one machine is an example, and the coverage analysis says
+# how often a result occurs over many machines.
+scenario_seed: 0
+
+# Seed of the error budget study, of the end-to-end histogram and of the
+# comparison of a systematic with a random error.
+# Source: the seed of scripts/make_figures.py (SEED), so that the numbers of
+# the page are those printed on the figures of docs/assets/.
+figure_seed: 0
+
+# Decimal places of every real number in the data files.
+# Source: this project's choice. Lengths are in mm, so this is a tenth of a
+# micrometre, far below the noise of every simulated measurement; a
+# probability is written to a hundredth of a per cent.
+float_decimals: 4
+
+# Classes kept of each answer of the classifier, the most probable first.
+# Source: this project's choice for the page.
+top_class_count: 3
+
+films:
+  # Each film is written out to this distance from the target centre along
+  # both film axes; the films of dose.yaml reach 40 mm.
+  # Source: the view of the film panels of the systematic against random
+  # figure (figures.yaml, systematic_vs_random.view_half_width_mm): the
+  # planned 70 % isodose lies 15 to 17 mm from the target centre along the
+  # film axes, and the planned dose in the part left out is at most 16 % of
+  # its largest value in the target.
+  view_half_width_mm: 30.0
+
+  # A pixel is written as one byte: its dose as a fraction of the largest
+  # planned dose in the target, times this number, rounded. One count is then
+  # half a per cent of that dose, and a byte reaches 127.5 % of it.
+  # Source: this project's choice; the export stops if a pixel does not fit.
+  levels_per_unit: 200
+
+survey:
+  # The misses of the node survey are written as whole multiples of this
+  # length.
+  # Source: this project's choice, a tenth of the measurement noise of the
+  # survey (diagnosis.yaml, survey.measurement_noise_mm). The classifier reads
+  # the survey before it is rounded.
+  miss_step_mm: 0.01
+
+# The two reports that the tolerances and the intervals of the tests come
+# from, by the names used in the sources below.
+# Source: the header of qa_tolerances.yaml, word for word.
+reports:
+  - name: the 2025 report
+    citation: >-
+      Wang L, Descovich M, Wilcox EE, et al. (2025, online 2024), "AAPM task
+      group report 135.B: Quality assurance for robotic radiosurgery", Med Phys
+      52(1):45-76, doi:10.1002/mp.17478.
+  - name: the 2011 report
+    citation: >-
+      Dieterich S, Cavedon C, Chuang CF, et al. (2011), "Report of AAPM TG 135:
+      Quality assurance for robotic radiosurgery", Med Phys 38(6):2914-2936,
+      doi:10.1118/1.3579139.
+
+# How the intervals of the reports became day counts.
+# Source: the header of qa_tolerances.yaml, word for word.
+interval_note: >-
+  The day counts are this project's conversion: 30 days for a month, 91 for a
+  quarter and 365 for a year.
+
+# Where the interval and the tolerance of each test come from.
+# Source: the comments of qa_tolerances.yaml, word for word; a test checks
+# that every passage still stands there.
+test_sources:
+  ball_target:
+    - >-
+      Daily: 2025 report, Table 8 and Sec. 7.1 (one such test a day); the same
+      in the 2011 report (p. 2930, Sec. III.C.1).
+    - >-
+      Below 0.95 mm from baseline: 2025 report, Table 8 (daily QA summary) and
+      Table 3; its Sec. 7.1 prints the same value without the words from
+      baseline.
+    - >-
+      The 2011 report differs: it words this tolerance as below 1 mm from
+      baseline (table on p. 2933; text on pp. 2929-2930, where the baseline is
+      the value set at calibration).
+  end_to_end:
+    - >-
+      Monthly: 2025 report, Table 9 (monthly QA summary) and Sec. 7.2; the 2011
+      report agrees: at least one intracranial and one extracranial test per
+      month (p. 2930, Sec. III.C.2).
+    - >-
+      Below 0.95 mm, absolute, for a static target: 2025 report, Table 9, and
+      Tables 3 and 4.
+  laser_coincidence:
+    - >-
+      Quarterly per collimator: 2025 report, Table 9 and Sec. 2.3.
+    - >-
+      Preferred below 0.5 mm, acceptable below 1.0 mm, both at 80 cm from the
+      source: 2025 report, Table 9 and Sec. 7.2.
+  path_verification:
+    - >-
+      Annual: 2025 report, Table 10 (annual QA summary).
+    - >-
+      Each node below 0.5 mm: 2025 report, Table 10, where it belongs to the
+      preferred tier
+    - >-
+      This project's choice, stricter than that acceptable tier: in this model
+      a test passes only if every node is within this limit AND the RMS is
+      within its acceptable level.
+  delivery_qa:
+    - >-
+      Monthly for fixed collimators: 2025 report, Table 9 and Sec. 7.2.
+    - >-
+      2 % and 2 mm for a static target: 2025 report, Table 9 and Sec. 3.5.4.
+    - >-
+      More than 90 % of the evaluated points must have gamma at most 1: 2025
+      report, Table 9 and Sec. 3.5.4.
+
+# The scenarios that the page picks out, and for which the answer of the
+# plain-language assistant is recorded (scripts/record_assistant_answers.py).
+# `fault` is a key of the fault catalogue, or null for the machine without a
+# fault; `step` is the place of the magnitude on the grid of coverage.yaml,
+# counted from 1 (step 5 of 10 is half of the largest magnitude). `expect`
+# states what the title claims: the tests that fail, and how the answer of
+# the classifier compares with the injected fault. The export stops when a
+# scenario no longer shows what its story says.
+# Source: chosen for this project from the scenarios of scenario_seed 0, one
+# per thing the page explains. They are examples on one machine, not rates.
+stories:
+  - fault: null
+    step: 0
+    title: Nothing is broken
+    why: >-
+      The machine has only its everyday inaccuracies. All five tests pass and
+      the classifier answers that there is no fault.
+    expect:
+      failed_tests: []
+      verdict: right
+  - fault: encoder_offset_joint_1
+    step: 5
+    title: A fault that is caught
+    why: >-
+      The angle sensor of the first joint is off by 1 mrad. The daily check,
+      the monthly rehearsal and the annual path check all fail, and the
+      classifier names the fault.
+    expect:
+      failed_tests: [ball_target, end_to_end, path_verification]
+      verdict: right
+  - fault: thermal_expansion
+    step: 8
+    title: Only the annual test notices
+    why: >-
+      The arm is 24 K warmer and has grown. Of the five tests only the annual
+      path check fails; the classifier names the fault from the node survey.
+    expect:
+      failed_tests: [path_verification]
+      verdict: right
+  - fault: tool_offset
+    step: 5
+    title: The classifier names the other fault of a pair
+    why: >-
+      The radiation source is shifted by 1 mm on its mount. All five tests
+      pass, and the classifier calls it a tilt: it does not tell the two
+      faults of this pair apart.
+    expect:
+      failed_tests: []
+      verdict: same_group
+  - fault: registration_bias
+    step: 4
+    title: The classifier gives no answer
+    why: >-
+      The target finding is off by 0.8 mm in one direction. All five tests
+      pass, and the classifier is not confident enough to answer.
+    expect:
+      failed_tests: []
+      verdict: no_answer
+  - fault: registration_noise
+    step: 10
+    title: A blur without a shift
+    why: >-
+      The target finding jitters by 2 mm. The dose hardly moves, so the
+      monthly rehearsal passes, but its edge is wider than planned. Only the
+      daily check fails.
+    expect:
+      failed_tests: [ball_target]
+      verdict: right
+
+# What the classifier cannot tell apart, in the words of the model card.
+# `classes` are the keys of the classes a statement is about.
+# Source: docs/model_card.md, word for word; a test checks that every passage
+# still stands there. The percentages in them are those of the study that the
+# export runs again, and the export writes them as numbers too.
+classifier_statements:
+  - title: What a group is
+    passages:
+      - >-
+        A group is formed by a frozen, empirical rule on the validation set:
+        two classes are joined when the shipped network calls more than 15 % of
+        the samples of the pair by the name of the other class of the pair. A
+        group therefore says what this network confuses.
+      - >-
+        Three pairs are formed. Two of them are equivalent in kind in this
+        survey; the third is not.
+  - title: Tool offset and tool tilt
+    classes: [tool_offset, tool_tilt]
+    passages:
+      - >-
+        The survey records where each beam axis passes the target, at one
+        distance from the source. A tilt of the radiation axis about the source
+        moves that point sideways by the same amount at every node, in the
+        beam's own frame, exactly as a sideways offset of the source does.
+        Telling them apart needs the beam axis measured at two distances.
+  - title: Shift of both imagers and registration bias
+    classes: [imager_shift_both, registration_bias]
+    passages:
+      - >-
+        Each displaces the estimated target by one constant vector and leaves
+        the two lines of sight consistent, so the stereo gap stays closed. No
+        measurement made relative to the target that the same imaging system
+        has localised can separate them.
+  - title: Shift of one imager and tilt of one imager
+    classes: [imager_shift_one, imager_tilt_one]
+    passages:
+      - >-
+        This pair is confused by this network, but the survey can separate it
+        in principle. Boosted trees on the pattern of the four stereo gaps name
+        the right member in 76.0 % of the 1000 test surveys, against 59.7 % for
+        the network, and the difference is one of kind and not of size, since a
+        threshold on size gives 58.9 %.
+      - >-
+        A small tilt of a camera about its X-ray source moves its line of
+        sight sideways at the target, as a shift of that camera does, and both
+        displace the estimated target and open the stereo gap. They do not open
+        it in the same pattern over the four fiducials: that pattern is what
+        the boosted trees separate the two by. The geometry behind the
+        difference was not worked out here.
+  - title: Members of a pair
+    passages:
+      - >-
+        Within each of the three pairs the network names the right member in
+        56 % to 63 % of the cases, little better than a coin; the name of a
+        single member of a pair should not be relied on. For the one-imager
+        pair this is a weakness of this network and not of the survey: boosted
+        trees on the pattern of the stereo gaps reach 76.0 %.
+  - title: Group-level accuracy is relative to this network
+    passages:
+      - >-
+        The 95.9 % counts as right every confusion within the three pairs that
+        this network confuses. The pairs come from an empirical rule on the
+        network's own validation errors. For two pairs the survey holds nothing
+        that separates the members in kind; for the one-imager pair it does, so
+        95.9 % must not be read as accuracy up to what is physically
+        indistinguishable. Counting the confusions within the one-imager pair
+        as wrong gives 91.7 %.

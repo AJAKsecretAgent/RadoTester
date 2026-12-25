@@ -9,10 +9,12 @@ numbers of the YAML files read here without the library.
 
 import importlib
 import json
+import logging
+import re
 import runpy
 import sys
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import fields, replace
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -74,12 +76,27 @@ TARGET_LOST = ("imager_tilt_both", 500.0)
 CLASS_KEYS = ("no_fault", *FAULT_KEYS)
 # What the stand-in classifier answers to every survey, and from which
 # probability of the best group it answers at all. Tool offset and tool tilt
-# form its one group of classes that cannot be told apart.
+# form its one group of classes that it confuses.
 SHARES = {"tool_tilt": 0.6, "tool_offset": 0.3, "no_fault": 0.1}
+TOOL_PAIR = ("tool_offset", "tool_tilt")
 THRESHOLD = 0.5
+# What the classifier that the app trains from the shipped configs gave when
+# the page was opened and surveyed as it is (draw 0, no fault): the
+# probability of "no fault", and the threshold it fell short of. Computed
+# once with ``train_classifier`` on 25 December 2026; the tests train nothing.
+DEFAULT_CASE_PROBABILITY = 0.9062520771481207
+DEFAULT_CASE_THRESHOLD = 0.9129832228618031
+# The pairs that the model card examines, by what it found, and one it does not.
+SAME_IN_KIND = [TOOL_PAIR, ("imager_shift_both", "registration_bias")]
+SEPARABLE = [("imager_shift_one", "imager_tilt_one")]
+UNEXAMINED = ("thermal_expansion", "link_length")
 MEASUREMENT_NOISE_MM = 0.1
 LOWER_FRACTION = 0.2
 FAKE_KEY = "fake-key-for-the-tests"
+# The message of the errors that the stand-in clients raise. An error of the
+# SDK can quote the request in its message, so the page may log none of it.
+LEAKED_TEXT = "the question typed into the page"
+PANEL_LOGGER = "assistant_panel"
 DIAGNOSE = "Run a node survey and diagnose"
 EXPLAIN = "Explain these results"
 CONVERSATION_KEY = "assistant_conversation"
@@ -170,11 +187,20 @@ class FixedPipeline:
 
 
 def fake_classifier(
-    diagnosis: ModuleType, threshold: float, columns: np.ndarray | None = None
+    diagnosis: ModuleType,
+    threshold: float,
+    columns: np.ndarray | None = None,
+    shares: dict[str, float] | None = None,
+    confused: tuple[str, str] = TOOL_PAIR,
 ) -> Any:
-    """Return a classifier that answers ``SHARES`` whatever the survey."""
-    probabilities = np.array([SHARES.get(key, 0.0) for key in CLASS_KEYS])
-    pair = (CLASS_KEYS.index("tool_offset"), CLASS_KEYS.index("tool_tilt"))
+    """Return a classifier that answers ``shares`` whatever the survey.
+
+    Without ``shares`` it answers ``SHARES``; the two classes ``confused``
+    form its one group.
+    """
+    answered = SHARES if shares is None else shares
+    probabilities = np.array([answered.get(key, 0.0) for key in CLASS_KEYS])
+    pair = tuple(sorted(CLASS_KEYS.index(key) for key in confused))
     alone = tuple((k,) for k in range(len(CLASS_KEYS)) if k not in pair)
     read = np.arange(1) if columns is None else columns
     fitted = FittedModel(FixedPipeline(probabilities), read, len(CLASS_KEYS))
@@ -992,14 +1018,19 @@ def test_diagnosis_panel_shows_the_top_class_beside_what_was_injected(
     assert f"**{offset}**  \nsize {size:g} mm" in shown_text(app)
     assert ":orange-badge[Right group]" in shown_text(app)
     (note,) = app.info
-    assert f"apart from: **{offset}**" in note.value
+    assert f"A node survey cannot tell the answer apart from: **{offset}**" in (
+        note.value
+    )
     assert "probability of 90%" in note.value
+    assert "limit of the survey and not of the classifier" in note.value
     assert len(app.get("vega_lite_chart")) == 1
     ranked = app.session_state[panel.DIAGNOSIS_KEY]["summary"]["ranked"]
     assert [entry["label"] for entry in ranked[:2]] == [tilt, offset]
     notes = " ".join(note.value for note in app.caption)
     assert "trained and tested on simulated data only" in notes
     assert "docs/model_card.md" in notes
+    assert panel.SMALLER_MODEL_NOTE in notes
+    assert "about two thirds" in panel.SMALLER_MODEL_NOTE
     assert "untested here" not in notes
 
     app.slider(key="scale_tool_pose").set_value(4.0).run()
@@ -1035,12 +1066,14 @@ def test_diagnosis_panel_names_candidates_and_the_next_step_instead_of_guessing(
     assert "repeat the survey" in warning.value
     assert "routine checks that tell the candidates below apart" in warning.value
     assert "nodes" not in warning.value
-    assert "90%" in warning.value
-    assert "95%" in warning.value
+    assert "has a probability of 90.0%, below the 95.0% the classifier" in (
+        warning.value
+    )
     assert len(labels) == panel.CANDIDATE_COUNT
     assert "Most likely candidates:" in shown_text(app)
     assert (
-        f"1. **{labels[0]}** (60%)\n2. **{labels[1]}** (30%)\n3. **{labels[2]}** (10%)"
+        f"1. **{labels[0]}** (60.0%)\n2. **{labels[1]}** (30.0%)\n"
+        f"3. **{labels[2]}** (10.0%)"
     ) in shown_text(app)
     notes = " ".join(note.value for note in app.caption)
     assert "always comes out the same" in notes
@@ -1048,6 +1081,179 @@ def test_diagnosis_panel_names_candidates_and_the_next_step_instead_of_guessing(
     assert ":gray-badge[No answer]" in shown_text(app)
     assert not app.info
     assert len(app.get("vega_lite_chart")) == 1
+
+
+def test_default_page_shows_a_probability_and_a_threshold_that_read_differently(
+    diagnosis: ModuleType, panel: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    shares = {
+        "no_fault": DEFAULT_CASE_PROBABILITY,
+        "registration_noise": 1.0 - DEFAULT_CASE_PROBABILITY,
+    }
+    classifier = fake_classifier(diagnosis, DEFAULT_CASE_THRESHOLD, shares=shares)
+    use_classifier(panel, monkeypatch, classifier)
+    app = run_app()
+
+    press(app, DIAGNOSE)
+
+    assert not app.exception
+    (warning,) = [note for note in app.warning if panel.NOT_CONFIDENT in note.value]
+    reached, needed = re.findall(r"[0-9.]+%", warning.value)
+    assert (reached, needed) == ("90.6%", "91.3%")
+    assert reached != needed
+    candidates = next(text for text in shown_text(app) if text.startswith("1. **"))
+    assert "(90.6%)" in candidates
+    # Rounded to whole per cent, as the page once did, the two read alike.
+    assert f"{DEFAULT_CASE_PROBABILITY:.0%}" == f"{DEFAULT_CASE_THRESHOLD:.0%}"
+    assert ":gray-badge[No answer]" in shown_text(app)
+
+
+@pytest.mark.parametrize(
+    ("probability", "threshold", "expected"),
+    [
+        (DEFAULT_CASE_PROBABILITY, DEFAULT_CASE_THRESHOLD, ("90.6%", "91.3%")),
+        (0.9, 0.95, ("90.0%", "95.0%")),
+        (0.9126, 0.913, ("91.26%", "91.30%")),
+        (0.912999, 0.913, ("91.2999%", "91.3000%")),
+        (0.913, 0.913, ("91.300000%", "91.300000%")),
+    ],
+)
+def test_compared_per_cent_takes_the_decimals_that_tell_the_two_values_apart(
+    panel: ModuleType, probability: float, threshold: float, expected: tuple[str, str]
+) -> None:
+    assert panel.compared_per_cent(probability, threshold) == expected
+    assert (panel.COMPARED_DECIMALS, panel.MOST_COMPARED_DECIMALS) == (1, 6)
+
+
+@pytest.fixture
+def note_of(
+    model: ModuleType, diagnosis: ModuleType, panel: ModuleType, bench: Any
+) -> Callable[[tuple[str, str], float], str | None]:
+    """Return a function that gives the note of the page for a confused pair.
+
+    It takes the pair and the threshold of a stand-in classifier that gives
+    the first fault of the pair 0.6, the second 0.3 and 'no fault' 0.1.
+    """
+    inputs = panel_inputs(model, bench, model.nominal_settings(SEED))
+
+    def note(pair: tuple[str, str], threshold: float) -> str | None:
+        answer, other = pair
+        classifier = fake_classifier(
+            diagnosis,
+            threshold,
+            shares={answer: 0.6, other: 0.3, "no_fault": 0.1},
+            confused=pair,
+        )
+        summary = diagnosis.diagnosis_summary(
+            classifier,
+            diagnosis.survey_diagnosis(classifier, inputs),
+            inputs.results["settings"],
+        )
+        shown: str | None = panel.group_note(summary)
+        return shown
+
+    return note
+
+
+def either_answered(pairs: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """Return ``pairs`` with each also the other way round: answer, then other."""
+    return [*pairs, *(pair[::-1] for pair in pairs)]
+
+
+def test_pairs_of_the_group_notes_are_faults_of_the_catalogue_and_do_not_overlap(
+    wording: ModuleType,
+) -> None:
+    assert {frozenset(pair) for pair in SAME_IN_KIND} == wording.SAME_IN_KIND_PAIRS
+    assert {frozenset(pair) for pair in SEPARABLE} == wording.SEPARABLE_PAIRS
+    named = [key for pair in (*SAME_IN_KIND, *SEPARABLE) for key in pair]
+    assert set(named) <= set(FAULT_KEYS)
+    assert len(set(named)) == len(named)
+
+
+@pytest.mark.parametrize("pair", either_answered(SAME_IN_KIND))
+def test_group_note_calls_a_pair_that_is_equivalent_in_kind_a_limit_of_the_survey(
+    wording: ModuleType,
+    note_of: Callable[[tuple[str, str], float], str | None],
+    pair: tuple[str, str],
+) -> None:
+    note = note_of(pair, THRESHOLD)
+
+    other = wording.FAULT_WORDING[pair[1]].label
+    assert note is not None
+    assert note.startswith(
+        f"A node survey cannot tell the answer apart from: **{other}**. "
+        "Together they have a probability of 90%, so read the answer as one "
+        "of these. This is a limit of the survey and not of the classifier"
+    )
+    assert "equivalent in kind" in note
+    assert "weakness" not in note
+    assert note.endswith("See `docs/model_card.md`.")
+
+
+@pytest.mark.parametrize("pair", either_answered(SEPARABLE))
+def test_group_note_calls_the_pair_of_one_camera_a_weakness_of_the_classifier(
+    wording: ModuleType,
+    note_of: Callable[[tuple[str, str], float], str | None],
+    pair: tuple[str, str],
+) -> None:
+    note = note_of(pair, THRESHOLD)
+
+    other = wording.FAULT_WORDING[pair[1]].label
+    assert note is not None
+    assert note.startswith(
+        f"This classifier confuses the answer with: **{other}**. Together "
+        "they have a probability of 90%, so read the answer as one of these. "
+        "This is a weakness of the classifier and not a limit of the survey"
+    )
+    assert "survey cannot" not in note
+    assert "equivalent in kind" not in note
+    assert "holds information on which of the two faults it is" in note
+    assert note.endswith("See `docs/model_card.md`.")
+
+
+def test_group_note_claims_nothing_about_a_group_that_the_model_card_does_not_examine(
+    wording: ModuleType, note_of: Callable[[tuple[str, str], float], str | None]
+) -> None:
+    note = note_of(UNEXAMINED, THRESHOLD)
+
+    other = wording.FAULT_WORDING[UNEXAMINED[1]].label
+    assert note == (
+        f"This classifier does not reliably tell its answer apart from: "
+        f"**{other}**. Together they have a probability of 90%, so read the "
+        "answer as one of these. Whether a node survey could tell them apart "
+        "was not examined for this group."
+    )
+    assert note_of(UNEXAMINED, 0.95) is None
+    assert note_of(TOOL_PAIR, 0.95) is None
+
+
+def test_diagnosis_panel_shows_the_note_of_a_pair_that_only_the_classifier_confuses(
+    wording: ModuleType,
+    diagnosis: ModuleType,
+    panel: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    shift, tilt = SEPARABLE[0]
+    classifier = fake_classifier(
+        diagnosis,
+        THRESHOLD,
+        shares={shift: 0.6, tilt: 0.3, "no_fault": 0.1},
+        confused=(shift, tilt),
+    )
+    use_classifier(panel, monkeypatch, classifier)
+    app = run_app()
+    app.selectbox(key="fault").set_value(shift).run()
+
+    press(app, DIAGNOSE)
+
+    assert not app.exception
+    assert ":green-badge[Right]" in shown_text(app)
+    (note,) = app.info
+    assert note.value.startswith(
+        "This classifier confuses the answer with: "
+        f"**{wording.FAULT_WORDING[tilt].label}**."
+    )
+    assert "survey cannot" not in note.value
 
 
 def test_diagnosis_panel_says_in_plain_words_when_the_survey_cannot_be_taken(
@@ -1121,6 +1327,15 @@ class ScriptedClient:
     def close(self) -> None:
         """Count that the page has closed the client."""
         self.closed += 1
+
+
+class UnclosableClient(ScriptedClient):
+    """A scripted client whose connections cannot be closed."""
+
+    def close(self) -> None:
+        """Count the attempt and fail, with a text that must not be logged."""
+        super().close()
+        raise RuntimeError(LEAKED_TEXT)
 
 
 def use_assistant(monkeypatch: pytest.MonkeyPatch, client: Any) -> list[str]:
@@ -1311,6 +1526,70 @@ def test_error_in_mid_answer_that_is_not_of_the_sdk_ends_it_with_the_plain_sente
     assert len(client.requests) == 1
 
 
+def panel_log(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
+    """Return what the assistant panel has logged."""
+    return [record for record in caplog.records if record.name == PANEL_LOGGER]
+
+
+def test_error_of_closing_the_client_leaves_a_complete_answer_as_it_is(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    client = UnclosableClient(["The dose landed ", "close to plan."])
+    use_assistant(monkeypatch, client)
+    app = run_app()
+
+    press(app, EXPLAIN)
+
+    answer = "The dose landed close to plan."
+    assert not app.exception
+    assert not app.error
+    assert client.closed == 1
+    assert spoken(app) == [[assistant.DEFAULT_QUESTION], [answer]]
+    assert kept_turns(app) == [(assistant.DEFAULT_QUESTION, answer)]
+    (record,) = panel_log(caplog)
+    assert record.levelno == logging.WARNING
+    assert "closing the client failed" in record.getMessage()
+    assert "builtins.RuntimeError" in record.getMessage()
+    assert record.exc_info is None
+    assert LEAKED_TEXT not in caplog.text
+
+
+def test_unexpected_failure_is_logged_by_its_type_and_never_by_its_message(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    client = ScriptedClient(["Half an answ"], error=ValueError(LEAKED_TEXT))
+    use_assistant(monkeypatch, client)
+    app = run_app()
+    assert not panel_log(caplog)
+
+    press(app, EXPLAIN)
+
+    assert_only_the_failure_sentence(app)
+    (record,) = panel_log(caplog)
+    assert record.levelno == logging.ERROR
+    assert "builtins.ValueError" in record.getMessage()
+    assert "not logged" in record.getMessage()
+    assert record.exc_info is None
+    assert LEAKED_TEXT not in caplog.text
+    assert FAKE_KEY not in caplog.text
+
+
+def test_failure_of_an_unclosable_client_is_logged_as_the_failure_and_the_closing(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    client = UnclosableClient(["Half an answ"], error=KeyError(LEAKED_TEXT))
+    use_assistant(monkeypatch, client)
+    app = run_app()
+
+    press(app, EXPLAIN)
+
+    assert_only_the_failure_sentence(app)
+    closing, failure = panel_log(caplog)
+    assert "builtins.RuntimeError" in closing.getMessage()
+    assert "builtins.KeyError" in failure.getMessage()
+    assert LEAKED_TEXT not in caplog.text
+
+
 def test_answer_without_any_text_is_shown_and_kept_as_one_plain_sentence(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1325,10 +1604,10 @@ def test_answer_without_any_text_is_shown_and_kept_as_one_plain_sentence(
 
 
 def test_results_that_cannot_be_sent_leave_one_plain_sentence_in_the_panel(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     def not_json(_results: Any) -> str:
-        raise ValueError("the results must hold JSON values only")
+        raise ValueError(LEAKED_TEXT)
 
     monkeypatch.setattr(assistant, "resolve_api_key", lambda _root: FAKE_KEY)
     monkeypatch.setattr(assistant, "build_context", not_json)
@@ -1342,6 +1621,9 @@ def test_results_that_cannot_be_sent_leave_one_plain_sentence_in_the_panel(
     assert not any("simulator reported" in note for note in notes)
     assert EXPLAIN not in [button.label for button in app.button]
     assert not app.chat_input
+    (record,) = panel_log(caplog)
+    assert "builtins.ValueError" in record.getMessage()
+    assert LEAKED_TEXT not in caplog.text
 
 
 @pytest.mark.usefixtures("app_modules")

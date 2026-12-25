@@ -8,13 +8,21 @@ RadoTester is an open-source Python simulator that puts faults into a virtual ro
 
 **Research simulation, not clinical software.** Every result below is a statement about this model, not about any real machine or patient; figures taken from publications are cited as such.
 
+## Try it without installing
+
+The explorer is a static web page that needs no install. Pick one of the 17 faults and a size, and it shows the dose on two virtual films against the plan, the five QA tests, a map of the survey of all 140 beam positions that the classifier reads, and the classifier's answer with its verdict. Six scenarios come with an explanation recorded from the language-model assistant. Further views show the fault-by-test coverage matrix with detection curves, the classifier's evaluation, the error budget and the limits. One deterministic command, `make explorer-data`, exports its data from the configs and a seed.
+
+<!-- EXPLORER_LINK -->
+
+For a local copy, run `make explorer` ([Quickstart](#quickstart)).
+
+## What it is and what it asks
+
 <p align="center">
   <img src="docs/assets/nodes.gif" width="720" alt="Animation: the robot arm carries the linear accelerator from one beam position to the next, and the beam that is being fired is drawn in red towards the target">
 </p>
 
-*The arm stepping through its beam positions (nodes), with the active beam in red. The picture is drawn from the same kinematic parameters as the calculations.*
-
-## What it is and what it asks
+*The arm stepping through its beam positions (nodes), drawn from the same kinematic parameters as the calculations.*
 
 A robotic radiosurgery machine treats a tumour with many narrow radiation beams that cross at the target. A linear accelerator (linac, the device that makes the beam) is carried by a robot arm to fixed positions called nodes, and two X-ray cameras locate the target so that each beam can be aimed at it [1, 2]. There is little room for error: a small error in locating the target in one session risks under-treating parts of the tumour by 20 % or more [3]. Clinics therefore run scheduled QA tests with published tolerances: in the end-to-end test a test object with film inside (a phantom) is treated like a patient, and the centre of the dose must lie less than 0.95 mm from the centre of the target [1, 2]. A test says pass or fail, not what is wrong: the 2011 task group report notes that the daily checks cannot distinguish the source of a misalignment [2], and a risk-analysis report notes the lack of hard data relating the size of an error to its occurrence, severity and detectability scores [4]. RadoTester asks, in simulation: **which machine faults do the routine tests catch, which slip through, and can a model name the fault from a survey of the beam positions?**
 
@@ -28,7 +36,7 @@ flowchart TD
     C --> F[Node survey of beam and laser misses]
     E --> G[Coverage matrix and what slips through]
     F --> H[Fault classifier]
-    G --> I[Dashboard and optional assistant]
+    G --> I[Dashboard and explorer with optional assistant]
     H --> I
 ```
 
@@ -36,19 +44,19 @@ We found no open-source simulator that combines robot kinematics, stereo X-ray l
 
 ## The error budget
 
-An error budget lists what can push a beam off target on a machine in working order, with a size for each. The 2011 report gives component tolerances but no quantitative budget [2], so this one is the project's own. Each size is an assumption, set so that the component it produces in the simulator matches a published measurement or sits inside a published tolerance. Arm pointing after calibration matches 0.1 ± 0.04 mm [7]. X-ray locating matches 0.2 mm and 0.2° [8]. The offset between alignment laser and beam, about 0.2 mm root mean square, sits well inside the recommended 0.5 mm at 80 cm [1]; how far inside is this project's choice. Nothing was tuned to an end-to-end result.
+An error budget lists what can push a beam off target on a machine in working order, with a size for each. The 2011 report gives component tolerances but no quantitative budget [2], so this one is the project's own. Each size is an assumption, set so that its component in the simulator matches a published measurement or sits inside a published tolerance. Arm pointing after calibration matches 0.1 ± 0.04 mm [7]. X-ray locating matches 0.2 mm and 0.2° [8]. The offset between alignment laser and beam, about 0.2 mm root mean square (RMS), sits well inside the recommended 0.5 mm at 80 cm [1]; how far inside is this project's choice. Nothing was tuned to an end-to-end result.
 
 <p align="center">
   <img src="docs/assets/error_budget.png" width="900" alt="Three bar charts over seven error sources. Left: end-to-end offset with each source alone, from 0.007 mm for detector noise to 0.118 mm for tool offset and tilt, with lines at 0.217 mm for all sources together and 0.209 mm for their root sum of squares. Middle and right: Sobol sensitivity indices of the offset and of the blur, with 95 % intervals">
 </p>
 
-**Left:** the root-mean-square end-to-end offset of 500 simulated deliveries with one source active at a time, from 0.118 mm (tool offset and tilt) and 0.098 mm (camera shift) down to 0.007 mm (detector noise). All together give 0.217 mm, against 0.209 mm as the root sum of squares. **Middle and right:** Sobol indices, the share of the spread of a result that each source explains. Counted with its interactions with the other sources (the total-order index, hatched bars), the tool error has the largest share of the offset (about 0.5) and dominates the blur of the dose edge (about 0.85); the 95 % intervals are drawn on the bars.
+**Left:** the root-mean-square end-to-end offset of 500 simulated deliveries with one source active at a time; all together give 0.217 mm, against 0.209 mm as the root sum of squares. **Middle and right:** Sobol indices, the share of the spread of a result that each source explains. Counted with its interactions (hatched bars), the tool error (offset and tilt of the linac on its mount) has the largest share of the offset (about 0.5) and of the blur of the dose edge (about 0.85).
 
 <p align="center">
   <img src="docs/assets/e2e_histogram.png" width="900" alt="Histogram of the simulated end-to-end offset of 4000 deliveries at the nominal error budget: mean 0.19 mm, 95th percentile 0.36 mm, and no delivery above the 0.95 mm tolerance">
 </p>
 
-Over 4000 simulated deliveries the offset has a mean of 0.19 mm and a 95th percentile of 0.36 mm; none exceeds the 0.95 mm tolerance. **This is lower than published measurements:** 0.3 to 0.7 mm for a well-calibrated system [2]; 0.29 ± 0.10 to 0.53 ± 0.16 mm in one commissioning study [7]; 0.40 ± 0.18 to 0.55 ± 0.20 mm in more than 200 film tests on one system [9]. The model leaves out contributors of a real test: film and phantom set-up, CT and planning resolution, dose calculation, mechanical play, and more. That is the likely reason; it was not tested.
+Over 4000 simulated deliveries the offset has a mean of 0.19 mm and a 95th percentile of 0.36 mm; none exceeds the 0.95 mm tolerance. **This is lower than published measurements:** 0.3 to 0.7 mm for a well-calibrated system [2]; 0.29 ± 0.10 to 0.53 ± 0.16 mm in one commissioning study [7]; 0.40 ± 0.18 to 0.55 ± 0.20 mm in more than 200 film tests on one system [9]. The likely reason, which was not tested, is that the model leaves out contributors of a real test: film and phantom set-up, CT and planning resolution, dose calculation, mechanical play, and more.
 
 ## Systematic against random error
 
@@ -58,7 +66,7 @@ Over 4000 simulated deliveries the offset has a mean of 0.19 mm and a 95th perce
 
 A 2 mm error in the estimated target position is applied in two ways to an otherwise perfect machine. Systematic (the same for every beam): the dose centre moves 2.02 mm and the edge stays sharp, with 2.79 mm between the 80 % and 50 % dose levels against 2.77 mm in the plan. Random (a new draw for every beam, 2 mm root mean square): the centre moves 0.09 mm and the edge widens to 3.11 mm.
 
-**A systematic error moves the dose; a random error blurs it.** This is the rule taught for treatment margins: execution (random) errors blur the dose distribution, preparation (systematic) errors shift it (lecture slides [10], restated in a 2025 paper [11]). The margin recipe treats them separately: 2.5 times the standard deviation of the systematic errors plus a random-error term [12]. In this model, a test that reads the position of the dose centre, as the end-to-end test does, does not see such a random error.
+**A systematic error moves the dose; a random error blurs it.** This is the rule taught for treatment margins (lecture slides [10], restated in a 2025 paper [11]), and the margin recipe treats the two separately: 2.5 times the standard deviation of the systematic errors plus a random-error term [12]. In this model the end-to-end test, which reads the position of the dose centre, does not see such a random error.
 
 ## What the QA tests catch, and what slips through
 
@@ -69,27 +77,31 @@ Five tests are modelled, with the tolerances and schedules of the 2025 addendum 
 | Daily ball-target check | Miss of two beams aimed at a ball | 1 day | < 0.95 mm from baseline (the 2011 report: < 1 mm [2]) |
 | Static end-to-end test | Offset of the dose centre on two films | 30 days | < 0.95 mm |
 | Laser-to-radiation coincidence | Distance between alignment laser and beam at 80 cm | 91 days | < 0.5 mm preferred, < 1.0 mm acceptable |
-| Path verification | Miss of the laser at every node, without imaging (the real test needs a service engineer [1]) | 365 days | each node < 0.5 mm; RMS < 0.3 mm preferred, < 0.5 mm acceptable |
+| Path verification | Miss of the laser at every node, without imaging (the real test needs a service engineer [1]) | 365 days | each node < 0.5 mm; RMS < 0.3 mm preferred, < 0.5 mm acceptable. The model fails the test when a node misses by 0.5 mm or more or the RMS reaches 0.5 mm. The per-node limit belongs to the preferred tier of the addendum and its acceptable tier is the RMS alone [1], so this pass rule is the stricter one and this project's choice |
 | Delivery QA | Gamma analysis of delivered against planned films: a point-by-point comparison that allows a set dose difference and a set distance; a point fails where its gamma value exceeds 1 [13] | 30 days | 2 %/2 mm, > 90 % of points pass |
 
-Each of the 17 faults is put on 100 simulated machines drawn from the error budget, at ten sizes. A test detects a fault at a size when it fails in at least 95 of the 100 trials. Without a fault, no test failed in any trial.
+Each of the 17 faults is put, at ten sizes, on simulated machines drawn from the error budget. All five tests run together on 100 machines (paired trials); the three film-free tests (ball-target check, laser coincidence, path verification) run on 400 more, so they have 500 trials and the two film tests 100. A test detects a fault at a size when it fails in at least 95 % of its trials. An asterisk marks an entry that these trials do not decide, because the 95 % interval of the share contains 95 %. Without a fault no test failed: 0 of 500 runs for each film-free test (false-alarm rate below 0.8 %) and 0 of 100 for each film test (below 3.7 %).
 
 <p align="center">
-  <img src="docs/assets/coverage_matrix.png" width="860" alt="Coverage matrix of 17 faults against the five QA tests. Each cell gives the smallest fault size that the test fails in at least 95 % of 100 simulated trials, or a dash where the fault is not detected within its range; a last column gives the days to detection at the largest size">
+  <img src="docs/assets/coverage_matrix.png" width="860" alt="Coverage matrix of 17 faults against the five QA tests. Each cell gives the smallest fault size that the test fails in at least 95 % of its trials (500 for the three film-free tests, 100 for the two film tests), or, hatched, the largest share of trials it fails where it stays below 95 % over the whole range; an asterisk marks entries that this number of trials does not decide. A last column gives the days to detection at the largest size: 1 for most faults, 30 for the encoder offset of joint 3, 365 for thermal growth of the links, and below 95 % for the shift and the tilt of one imager. Rows are coloured by error source; stale path calibration is drawn with the joint encoder offsets, with which the fault catalogue groups it. Notes under the matrix give the trial counts, the false-alarm bounds and the pass rule of path verification">
 </p>
 
-Findings of this model:
-
-- **Camera faults are the least reliably caught and move the dose the most.** A shift of one camera by up to 3 mm is not reliably detected by any test: at 3 mm the best test fails in 89 % of trials, while the dose moves 1.82 mm on average. Some shift directions hardly change the estimated target position. Tilts of one or both cameras stay just under the 95 % level up to 1.8 and 1.6 mrad, with mean dose shifts of 2.30 and 2.77 mm.
-- **Two slow changes of the arm are seen only once a year.** Thermal growth of the links (from 21 K) and a path calibration that no longer matches the arm are caught only by the annual path verification.
-- **Random registration noise blurs the dose and passes the dose-based tests.** At 1.4 mm it widens the dose edge by 0.47 mm and shifts the centre by 0.30 mm. The end-to-end test and delivery QA pass it at every size tried; only the daily two-beam check reacts, from 1.6 mm.
-- **Delivery QA at 2 %/2 mm reaches the detection level in one cell** (encoder offset of joint 1 at 2 mrad). The laser test sees only the two tool faults, which the end-to-end test does not reliably catch.
+| Finding of this model | Numbers of the shipped run, the one that the figures show (seed 0) |
+|---|---|
+| The shift and the tilt of one camera are the only faults for which no test reaches 95 % at the largest size | The daily check catches a 3 mm shift of one camera in about nine of ten occurrences (457 of 500 trials; 88.9 % [88.1 to 89.7] of 6000 trials in an independent check). The rest lie close to the camera's own line of sight and hardly move the dose: 0.57 mm on average and 0.86 mm at most in the 11 of 100 paired trials that pass all five tests. A tilt of one camera by 2 mrad (milliradians, thousandths of a radian) fails the daily check in 94.4 % of 500 trials (undecided) |
+| Thermal growth of the links is caught only by the annual path verification | From 21 to 24 K (95.6 % of 500 trials at 21 K, undecided; 100 % at 24 K), and only under the per-node limit: scored by the RMS alone, the test fails in 11 of 500 trials at 21 K |
+| A stale path calibration (one that no longer matches the arm) is caught by path verification from 0.2 of its full size | The daily check reaches 95 % only at the full size (95.8 % of 500 trials, undecided), and the end-to-end test fails in 94 of 100 trials at most (undecided). Both figures draw this fault with the joint encoder offsets, with which the fault catalogue groups it |
+| Random noise in the estimated target position (registration noise) blurs the dose and passes both film tests at every size tried | At 1.4 mm it widens the dose edge by 0.47 mm and shifts the centre by 0.30 mm. The daily check fails in 92.2 % of 500 trials at 1.6 mm, 94.6 % at 1.8 mm and 96.2 % at 2.0 mm, so whether it reaches the 95 % level within the range is not decided |
+| Delivery QA at 2 %/2 mm reaches the detection level in one cell | Encoder offset of joint 1 (the joint sits at an angle that differs from the one it reports) at 2 mrad (99 of 100 trials, undecided) |
+| The laser test fails only for the two tool faults (the linac shifted or tilted on its mount) | The end-to-end test catches these in 67 and 47 of 100 trials at the largest size |
+| An entry read from 100 trials is known less well than one read from 500 | With 100 trials the 95 % interval of a share of 95 % runs from 89 to 98 %, with 500 trials from 93 to 97 %. Where a curve is flat, a cell read from 100 trials can move by two steps or more |
+| An average over all occurrences overstates what goes unnoticed | A tilt of both cameras at 1.2 mrad loses 5.20 points of target coverage (the share of the target volume at or above its planned dose level) on average over all 100 paired trials, but 0.15 points on average and 0.46 at most in the 10 trials that pass all five tests |
 
 <p align="center">
-  <img src="docs/assets/undetected_faults.png" width="900" alt="Bar chart ranking the 17 faults by loss of target coverage at the largest size that no single test detects reliably. Tilt of both imagers at 1.6 mrad, tilt of one imager at 1.8 mrad and shift of one imager at 3 mm lead; each bar is labelled with the dose shift, the blur and the share of trials in which the best test fails">
+  <img src="docs/assets/undetected_faults.png" width="900" alt="Three panels for each of the 17 faults, taken at the largest size at which no single test fails in 95 % of its trials. Left: how many of 100 paired trials pass all five tests, from 4 for registration noise at 1.8 mm to 92 for an encoder offset of joint 1 at 0.2 mrad; hatched bars mark the shift and the tilt of one imager, taken at the end of their range. Middle: the dose shift in those trials, mean and largest, none above the dashed 0.95 mm tolerance. Right: their loss of target coverage, mean and largest, with the mean of all 100 trials printed in grey. In this run every mean coverage loss of the passing trials is under one percentage point; the largest is 0.48 points, for registration noise at 1.8 mm, from 4 trials. Rows are coloured by error source; stale path calibration is drawn with the joint encoder offsets">
 </p>
 
-Each fault is shown at the largest size that no single test detects reliably, ranked by how much of the target volume falls below its planned dose level (about 8, 6 and 4 percentage points for the top three). "Not reliably detected" is not "never detected": for the top three the best test still fails in 89 to 94 % of trials. With 100 trials a probability near 95 % is known to about ± 4 points, so a cell can move by one step with another seed.
+The second figure takes each fault at the largest size at which no single test reaches 95 % and draws only the occurrences that pass all five tests. Their dose shift stays below 0.95 mm by construction, because the end-to-end test measures it on the same delivery. Their loss of target coverage is under one percentage point on average and a few points at most in a single occurrence (shipped run: 0.48 points on average and 1.10 at most; an independent check with 300 trials: 0.8 and 3.0). These are sample values from few trials, not bounds. A caught occurrence still goes unnoticed until its test is next run.
 
 ## Naming the fault from the measurements
 
@@ -112,56 +124,78 @@ Such a survey is not a routine QA test; a detector-array test of the constancy o
 | On 9000 held-out simulated surveys | Result | 95 % interval |
 |---|---|---|
 | Exact fault named | 83.3 % | 82.5 to 84.1 |
-| Fault or a member of its group named | 95.9 % | 95.4 to 96.3 |
+| Fault or the other member of a pair this network confuses with it | 95.9 % | 95.4 to 96.3 |
 | Right fault among the top two | 97.4 % | 97.1 to 97.7 |
 | Same network without the camera-agreement numbers | 79.8 % | 79.0 to 80.6 |
-| Baseline: logistic regression | 13.8 % | 13.1 to 14.5 |
-| Baseline: chance, 18 equal classes | 5.6 % | 5.1 to 6.0 |
+| Baseline: logistic regression on the numbers and their absolute values | 71.5 % | 70.6 to 72.4 |
+| Linear logistic regression (blind to faults of either sign; an explanation, not a yardstick) | 13.8 % | 13.1 to 14.5 |
+| Chance, 18 equal classes | 5.6 % | 5.1 to 6.0 |
 | With abstention: surveys answered | 89.6 % | 88.9 to 90.2 |
-| With abstention: right group among the answers | 98.9 % | 98.7 to 99.1 |
+| With abstention: right pair among the answers | 98.9 % | 98.7 to 99.1 |
+| With abstention: fault-free surveys left unanswered | 37.4 % | 33.3 to 41.7 |
 | "No fault" answers that are right | 80.9 % | 77.4 to 83.9 |
 | Exact fault named, faults at 20 to 40 % of largest size | 76.8 % | 75.0 to 78.6 |
+| With 8 evenly spread nodes instead of all 140: exact fault named | 83.4 % | 82.6 to 84.1 |
+| The dashboard's smaller model: exact fault named | 81.7 % | 80.9 to 82.5 |
+| The dashboard's smaller model: fault-free surveys left unanswered | 64.6 % | 60.3 to 68.7 |
 
-**What it cannot reliably tell apart, and why.** Encoder offsets of each joint, thermal growth, a changed link length and a stale calibration are named in 96 to 100 % of cases. Three pairs are confused. In each pair, the noise-free surveys of one fault can be built from those of the other, which points to a limit of the measurement and not of the network; that check is necessary for the two to be indistinguishable, not a proof. The separation is partial: within a pair the network picks the right member in 56 to 63 % of cases, against 50 % for a coin.
+**The baseline.** The network adds 11.8 points over a simple model, the logistic regression on the numbers and their absolute values. The purely linear one fails because most faults occur with either sign and change the spread of a survey, not its mean. No stronger baseline was run.
 
-| Pair | Why the survey hardly separates them |
-|---|---|
-| Tool offset, tool tilt | The survey sees each beam at one distance. A tilt about the source and a sideways offset of the source move that point alike; separating them needs a second distance. |
-| Shift of one camera, tilt of one camera | A small tilt of a camera about its X-ray source moves its line of sight sideways at the target, as a shift does. |
-| Shift of both cameras, registration bias | Each displaces the estimated target by one constant vector and leaves the two cameras in agreement. |
+**What it confuses, and why.** Encoder offsets, thermal growth, a changed link length and a stale calibration are named in 96 to 100 % of cases. Three pairs of faults are confused, found by a fixed rule on the network's own validation errors. The 95.9 % counts a confusion within a pair as right: accuracy up to the pairs this network confuses, not up to what is physically indistinguishable. Two pairs are equivalent in kind in this survey, by a geometric argument given in the model card. The pair of one-camera faults is a limit of this network, not of the survey: boosted trees, another kind of classifier, separate it better from the pattern of the four camera-agreement numbers (the gap pattern). With that pair's confusions counted as errors, the 95.9 % becomes 91.7 %.
 
-**Abstention.** The classifier answers only when the probability of its best group reaches a threshold, set on validation data for a target fixed in advance: 99 % right among the answers. It lands just under that target, and 37 % of fault-free surveys get no answer. Stated probabilities between 0.5 and 0.9 are 5.5 to 13.4 points too high.
+| The three pairs | In this survey | Right member named among the 1,000 test surveys of the pair (a coin gives 50 %) | Why |
+|---|---|---|---|
+| Tool offset, tool tilt | Equivalent in kind | Network 56.6 %; one threshold on the size of the survey 59.2 %; boosted trees on the gap pattern 47.6 % | The survey sees each beam at one distance. A tilt about the source and a sideways offset of the source move that point alike; separating them needs a second distance. |
+| Shift of both cameras, registration bias | Equivalent in kind | Network 63.4 %; size threshold 68.7 %; boosted trees on the gap pattern 51.0 % | Each displaces the estimated target by one constant vector and leaves the two cameras in agreement. |
+| Shift of one camera, tilt of one camera | Not a limit of the survey | Network 59.7 % [56.6 to 62.7]; size threshold 58.9 %; boosted trees on the gap pattern 76.0 % [73.3 to 78.5] | Both move the line of sight sideways at the target, but they open the gaps between the two cameras' lines of sight in different patterns over the four markers, which this network does not use. |
+
+**Abstention.** The classifier answers only when the probability of its best answer, together with the other member of its pair, reaches a threshold, set on validation data for a target fixed in advance: 99 % right among the answers. It lands just under that target and leaves 37.4 % of fault-free surveys unanswered; the dashboard's smaller model leaves 64.6 % of them unanswered. Stated probabilities between 0.5 and 0.9 are 5.5 to 13.4 points too high.
 
 <p align="center">
   <img src="docs/assets/diagnosis_nodes.png" width="900" alt="Two line charts. Left: exact accuracy against the number of nodes measured, rising from about 48 % with one evenly chosen node to about 83 % with four and flat from eight on, where nodes spread evenly, ranked by the model or drawn at random give the same accuracy within one point. Right: accuracy against fault size, for the exact fault and for its group">
 </p>
 
-**How many nodes are needed.** Accuracy saturates at about 8 nodes: 83.4 % [82.6 to 84.1] with 8 evenly spread nodes, 83.3 % [82.5 to 84.1] with all 140. Choosing nodes with the model is no better than spreading them evenly: a negative result.
+**How many nodes are needed.** Accuracy saturates at about 8 nodes, and choosing them with the model is no better than spreading them evenly: a negative result.
 
-**Replication.** During development the rule that groups indistinguishable faults was revised once after a test confusion matrix had been seen. The protocol was then frozen and the study repeated on a new seed, with the abstention target raised from 95 % to 99 % before any new result existed. The numbers here are from that repetition; the headline numbers moved by 0.9 points or less. A first run on the new seed was discarded because the configuration still named another candidate network; its test results (83.5 % exact, 95.9 % for the group) had been seen and are reported in the model card.
-
-The closest earlier classifiers that we know of were trained on simulated patient-specific QA data for conventional machines [15, 16]. The full record is in the [model card](docs/model_card.md).
+The numbers are from a repetition of the study with the protocol frozen ([How it was validated](#how-it-was-validated)). The closest earlier classifiers that we know of were trained on simulated patient-specific QA data for conventional delivery [15, 16]. The full record is in the [model card](docs/model_card.md).
 
 ### The plain-language assistant (optional)
 
-The dashboard can ask a language model to explain the page in everyday words. The model is given only the numbers on the page, as one JSON document, and is told to treat them as data, to use no other numbers, to give no clinical or treatment advice, never to say whether a real machine is safe to use, and not to override the classifier's answer. Its output is captioned as generated, possibly wrong and not clinical advice. Without an API key it is off. It uses the official Anthropic Python SDK (model `claude-opus-5-5`, streamed; a request that this model declines is passed by the service to its recommended substitute model).
+The dashboard can ask a language model to explain the page in everyday words. Each question sends one request to the Anthropic API through the official Python SDK (the service's client library), which repeats it up to twice after a temporary failure.
+
+| What | Detail |
+|---|---|
+| Sent with each question | The assistant's fixed instructions; the results on the page as one JSON document (simulated numbers, pass or fail flags, labels, tolerances, the slider settings, the injected fault, the seed, and the classifier's diagnosis when one has been run); the question, as typed; the earlier questions and answers of the same conversation; the SDK's own headers (its version, the Python version, the operating system family and the processor architecture) |
+| Not sent | No file path, user name or host name. The simulator holds no patient data |
+| What the instructions tell the model | To treat the results as data, to use no other numbers, to give no clinical or treatment advice, never to say whether a real machine is safe to use, and not to override the classifier's answer |
+| How the service is called | Model `claude-opus-5-5`, streamed, at most 8000 tokens per answer (tokens are the units in which the service counts text). A request that this model declines is passed by the service to its recommended substitute model |
+
+The output is captioned as generated, possibly wrong and not clinical advice. A failed request ends as one plain sentence in the panel.
+
+The automated tests use a scripted stand-in for the service. One request was made to the real service on 25 December 2026 through the project's assistant module on a hand-written results document (1,743 characters in about 12 s, read as accurate and in plain language), and six answers were recorded for the explorer. That is not an evaluation: the effect of the instructions on real answers was not measured.
 
 ### Responsible use of AI
 
 - **Simulated data only.** There are no patient data and no real-machine data anywhere in the project.
-- **Held-out evaluation with intervals.** Accuracies are measured on data that no fit and no decision had seen, with 95 % intervals and two baselines.
-- **A model card.** [docs/model_card.md](docs/model_card.md) gives data, protocol, per-class results, calibration and failure modes.
-- **Abstention instead of guessing.** Below its threshold the classifier gives no answer and lists the candidates.
-- **A grounded, labelled assistant.** It sees only the page's numbers, and its text is marked as generated.
-- **No stored secrets.** The API key is read from the environment or a git-ignored file and is never written anywhere.
+- **Held-out evaluation and abstention.** Accuracies are measured on data that no fit and no decision had seen, with 95 % intervals and a simple baseline. Below its threshold the classifier gives no answer.
+- **A labelled assistant, no stored secrets.** The assistant's text is marked as generated, and the code puts the API key in no prompt, on no page and in no file.
 - **No claim beyond the simulator.** An AAPM task group report on computer-aided diagnosis in medical imaging states that most published machine-learning models for clinical decision support are not ready for clinical deployment [17], and a joint ESTRO and AAPM guideline covers the development, clinical validation and reporting of AI models in radiation therapy [18]. This classifier has had no such validation.
 
 ## The dashboard
 
-`make app` opens a Streamlit page written for a reader who is not a physicist, with technical terms in tooltips. Sidebar: one slider per error source (0 to 5 times nominal), a seed with "New random draw", an "Inject a fault" selector with a size slider, and "Reset everything". Main area: the 3D room, the end-to-end offset with pass or fail against 0.95 mm, planned and delivered dose on both films, and the five QA tests. "Run a node survey and diagnose" shows the classifier's answer with its probability, a badge (Right, Right group, Wrong or No answer), the faults it cannot tell apart from that answer, and the top five candidates, beside the assistant panel.
+`make app` opens a Streamlit page written for a reader who is not a physicist, with technical terms in tooltips. It is served to this computer only (`localhost`): the page has no login, and with a key present anyone who can open it can ask the assistant on the owner's key. Streamlit's usage statistics are switched off.
+
+| Part of the page | What it holds |
+|---|---|
+| Sidebar | One slider per error source (0 to 5 times nominal), a seed with "New random draw", an "Inject a fault" selector with a size slider, and "Reset everything" |
+| Main area | The 3D room, the end-to-end offset with pass or fail against 0.95 mm, planned and delivered dose on both films, and the five QA tests |
+| "Run a node survey and diagnose" | The classifier's answer with its probability, a badge (Right, Right group, Wrong or No answer), the fault the classifier often confuses with that answer, and the top five candidates. A note under an answer in a pair says whether the pair is a limit of the survey or a weakness of the classifier |
+| Assistant panel | "Explain these results" and follow-up questions. Without an API key it is off |
+
+The page's classifier is the smaller model, as a caption there says. With the default settings and no fault it declines to answer (90.6 %, below the 91.3 % it needs).
 
 <p align="center">
-  <img src="docs/screenshots/dashboard_overview.png" width="860" alt="Dashboard with no fault injected: sidebar sliders for seven error sources, the 3D treatment room, an end-to-end offset of 0.22 mm marked as a pass against 0.95 mm, planned and delivered dose films, and a table in which five of five routine checks pass">
+  <img src="docs/screenshots/dashboard_overview.png" width="860" alt="Dashboard with no fault injected: sidebar sliders for seven error sources, the 3D treatment room, an end-to-end offset of 0.22 mm marked as a pass against 0.95 mm, planned and delivered dose films, a table in which five of five routine checks pass, and the diagnosis panel before a survey with the caption on the smaller model">
 </p>
 
 <p align="center">
@@ -175,17 +209,19 @@ Prerequisites: Python 3.11 or newer and [uv](https://docs.astral.sh/uv/).
 ```bash
 git clone -b SlayHacks https://github.com/AJAKsecretAgent/RadoTester.git
 cd RadoTester
-uv sync          # install the locked environment
-make figures     # regenerate every figure in docs/assets/: about 9 minutes on a 10-core laptop, longer when it is busy
-make app         # start the dashboard; the classifier trains once at start-up, about 20 seconds
-make test        # more than 2,200 tests: about 3 minutes on an idle 10-core laptop, 5 to 6 when it is busy
-make lint        # ruff check and format check
-make typecheck   # mypy --strict on src/
+uv sync             # install the locked environment
+make explorer       # serve the explorer page in docs/explorer/ to this computer only
+make app            # start the dashboard; its classifier trains once at start-up, about 20 seconds on a quiet machine
+make figures        # regenerate every figure in docs/assets/: about 10 minutes on an idle 10-core laptop
+make explorer-data  # recompute the explorer's data from the configs and a seed (recorded assistant answers are kept)
+make test           # more than 2,300 tests: about 4 minutes on an idle 10-core laptop
+make lint           # ruff check and format check
+make typecheck      # mypy --strict on src/
 ```
 
-On Linux without a display, offscreen rendering needs `MUJOCO_GL=egl`, as set in [.github/workflows/ci.yml](.github/workflows/ci.yml).
+On Linux without a display, offscreen rendering needs `MUJOCO_GL=egl`, as set in [.github/workflows/ci.yml](.github/workflows/ci.yml). The automated checks in that file run on pushes to `main` and `SlayHacks` and on pull requests, with a 90-minute limit. They have never run on GitHub, and the Linux runner and Python 3.11 are untested locally at the time of writing. Worker processes are started afresh (the `spawn` method) on every platform.
 
-To turn the assistant on, set the environment variable `ANTHROPIC_API_KEY` before `make app`, or put the key in a file named `token.txt` in the project root. That file is git-ignored; never commit a key.
+To turn the assistant on, set the environment variable `ANTHROPIC_API_KEY` before `make app`, or put the key on the first line of a git-ignored file named `token.txt` in the project root. Never commit a key.
 
 ## How it was validated
 
@@ -195,13 +231,16 @@ To turn the assistant on, set the environment variable `ANTHROPIC_API_KEY` befor
 | A rigid shift is recovered | Shifts of up to 2 mm are read back from the films to about 0.02 mm (test bound 0.025 mm); most of the remainder comes from attenuation, because the phantom does not move with the beams | `tests/test_dose.py::test_rigid_shift_of_the_beams_is_recovered`, `tests/test_simulation.py::test_registration_bias_shifts_the_dose_by_the_bias` |
 | The total is a vector magnitude | Components of 0.08, −0.07 and −0.16 mm give 0.19 mm, as in a published table [7] | `tests/test_dose.py::test_total_is_the_length_of_the_offset` |
 | Small independent errors add in quadrature | 0.217 mm for all sources together, 0.209 mm as the root sum of squares (500 deliveries) | `docs/assets/error_budget.png`; `tests/test_montecarlo_e2e.py::test_small_independent_errors_agree_with_root_sum_square` |
-| Seeded runs are identical | Bit-identical results for any number of worker processes; two full `make figures` runs gave byte-identical files on one machine | `tests/test_montecarlo_e2e.py`, `tests/test_coverage.py`, `tests/test_make_figures.py` |
-| Each fault is caught by the test designed for it at its largest size | On an otherwise perfect machine: 16 of 17 faults in each of three seeded runs (registration noise has a check of its own, because its detection depends on the noise draw). On machines at the error budget, at the 95 % level: 15 of 17; the exceptions are the shift and the tilt of one camera | `tests/test_faults.py`, `tests/test_coverage.py`, `docs/assets/coverage_matrix.png` |
+| Seeded runs are identical | Bit-identical results for any number of worker processes. Before the audits a fresh clone regenerated all 11 figures byte for byte on one machine (macOS, Python 3.12); the two coverage figures rebuilt after the audits were byte-identical across two builds. Other platforms and Python 3.11 are untested | `tests/test_montecarlo_e2e.py`, `tests/test_coverage.py`, `tests/test_make_figures.py` |
+| Each fault is caught by the test designed for it at its largest size | On an otherwise perfect machine: 16 of 17 faults in each of the three seeded runs that the test states (registration noise has a check of its own, because its detection depends on the noise draw; faults with a drawn direction can pass in other draws). On machines at the error budget, at the 95 % level: 15 of 17; the exceptions are the shift and the tilt of one camera. Registration noise is among the 15 on an entry that the shipped run leaves undecided (481 of 500 trials at 2 mm; 6000 independent trials gave 96.4 %) | `tests/test_faults.py`, `tests/test_coverage.py`, `docs/assets/coverage_matrix.png` |
 | Independent review with separate reference code | The reviewers were separate AI agents, not people. One reviewer's own kinematics, imaging, dose and metric code agreed with the package to 2.4 × 10⁻¹¹ mm on the beams and 2 × 10⁻¹³ mm on offset and blur. The review's main finding: the blur metric read a pure shift as up to 0.06 mm of blur. Fixed (the plan now reads 2.77 mm, not 2.82 mm), together with an approximation in the tool error and missing input checks | Commit `efcf19d`; `tests/test_simulation.py::test_blur_does_not_depend_on_where_the_dose_sits_inside_a_pixel`; [docs/frames.md](docs/frames.md) |
-| No leakage in the classifier study | No row and no number shared between sets; the fitted model does not change with the test set | `tests/test_diagnose.py` |
+| Three independent audits after the first complete version: classifier, coverage, key handling and security | The auditors were AI reviewer agents, not people, and no medical physicist has reviewed the work. They overturned five things. (1) The ranking of unnoticed harm: its figure averaged over occurrences that a test catches, and now draws only those that pass all five tests. (2) Two coverage results that sat on the 95 % detection threshold and did not hold with other seeds: registration noise "caught from 1.6 mm", and the size at which the tilt of both cameras counted as unnoticed. The film-free tests now have 500 trials and undecided entries are marked. (3) The claim that all three confused pairs are indistinguishable: two are equivalent in kind, the third is a limit of the network. (4) A strawman baseline: the only comparison was a linear model, which cannot work on this problem. (5) A dashboard that listened on every network interface. Each fix was checked by a second independent agent | [docs/model_card.md](docs/model_card.md), `configs/coverage.yaml`, `.streamlit/config.toml`, the two coverage figures |
+| Independent check of the coverage run with other seeds | 6000 trials of the three film-free tests and 300 paired trials. No test failed without a fault (0 of 6000 for each film-free test, 0 of 300 for all five), and in the 6000 trials no entry that the shipped run reports as decided came out on the other side of 95 % | Not in the repository |
+| No leakage in the classifier study | No row and no number shared between sets; the fitted model does not change with the test set. The classifier audit recomputed the numbers of the study with its own code, found them reproduced and found no leakage | `tests/test_diagnose.py`, [docs/model_card.md](docs/model_card.md) |
+| Replication of the classifier study | After the rule that forms the pairs had been revised with a test confusion matrix in view, the protocol was frozen and the study repeated on a new seed, with the abstention target raised from 95 % to 99 % before any new result existed. The headline numbers moved by 0.9 points or less. A first run on the new seed was discarded because the configuration still named another candidate network; its test results (83.5 % exact, 95.9 % for the pairs) had been seen. The baseline with absolute values, the pair checks and the evaluation of the dashboard's model were added after the audit, when the test set had been seen; they take part in no choice | [docs/model_card.md](docs/model_card.md) |
 | Comparison with published end-to-end results | Simulated mean 0.19 mm against 0.3 to 0.7 mm published [2]: not matched, the model is lower | `docs/assets/e2e_histogram.png` |
 
-The reviewer's reference scripts are not in the repository; the tests they led to are.
+The scripts of the reviewers, the auditors and the independent checks are not in the repository; the tests and corrections they led to are.
 
 ## What is in the repository
 
@@ -213,27 +252,24 @@ The reviewer's reference scripts are not in the repository; the tests they led t
 | `src/radotester/dose`, `qa` | Dose model, virtual films, end-to-end metric, the five QA tests, gamma analysis |
 | `src/radotester/montecarlo` | Seeded parallel runs, error budget, Sobol sensitivity |
 | `src/radotester/coverage`, `diagnose` | Coverage analysis; node survey, classifier and its evaluation |
-| `src/radotester/viz`, `assistant.py` | 3D scene and figures; the optional assistant |
+| `src/radotester/viz`, `assistant.py`, `explorer.py` | 3D scene and figures; the optional assistant; the data of the explorer |
 | `configs/` | Every assumption as YAML, each value with a comment naming its source |
-| `scripts/make_figures.py` | Builds every figure in `docs/assets/` |
+| `scripts/` | `make_figures.py` builds every figure in `docs/assets/`; `export_explorer.py` writes the explorer's data; `record_assistant_answers.py` records the assistant's answers for the explorer (it sends requests and needs a key) |
 | `app/` | The Streamlit dashboard |
-| `tests/` | 36 test files, including property-based tests |
+| `tests/` | The tests, including property-based tests |
 | `docs/` | Figures, screenshots, [frames.md](docs/frames.md) (conventions and limits of the model), [model_card.md](docs/model_card.md) |
+| `docs/explorer/` | The static explorer page and its data, described in [DATA.md](docs/explorer/DATA.md) |
 
 ## Limitations
 
-- **The error sizes are assumptions, not measurements.** The budget, the fault ranges, the 0.1 mm survey noise, the thermal expansion coefficient and the 95 % detection level are this project's choices, anchored to published tolerances and component figures where such exist, and marked `TODO(verify)` in `configs/`.
-- **The dose model is geometric:** cone beams weakened by distance and by one exponential in depth, with no scatter, build-up, tissue heterogeneity or dose error. Delivery QA sees geometric errors only.
-- **The arm is a generic manipulator**, not any vendor's, and the imaging geometry is illustrative. Conclusions about a specific system are not supported.
-- **No respiratory motion:** only a static target is modelled.
-- **The end-to-end metric differs from the published film method.** The offset is measured from the planned dose's own centre (about 0.96 mm anterior of the target centre here, because all beams come from above and are attenuated), weighted by the dose above the 70 % level. The published method thresholds the film and measures from the target's geometric centre.
-- **Tool faults are specific to this plan**, which fixes each beam axis but not the roll of the tool about it; the roll decides how much of a tool offset appears as shift and how much as blur.
-- **The arm error under image guidance is taken at the planned posture**, valid for millimetre offsets and rotations of a few degrees ([docs/frames.md](docs/frames.md)). A dose displaced by more than about 20 mm cannot be read.
-- **Coverage is per test and per fault:** one fault at a time, and the chance that at least one of the five tests fails was not computed.
-- **The classifier knows only its simulator.** Training and test data come from the same simulator, so its accuracy says nothing about real machines. It names one of its 18 classes even for a fault it has never seen, was never shown two faults at once, and is tied to one plan and one room.
-- **The assistant was tested with a scripted stand-in for the service;** the effect of its instructions on real answers was not evaluated.
+- **The error sizes are assumptions, not measurements.** The budget, the fault ranges, the survey noise and the 95 % detection level are this project's choices, marked `TODO(verify)` in `configs/`.
+- **The model is geometric and generic.** The dose has no scatter, tissue heterogeneity or dose error; the target does not move; the arm is no vendor's and the imaging geometry is illustrative. Conclusions about a specific system are not supported.
+- **The end-to-end metric differs from the published film method:** it measures from the planned dose's own centre, not from the target's geometric centre, and cannot read a dose displaced by more than about 20 mm. More limits of the model are in [docs/frames.md](docs/frames.md).
+- **Coverage is one fault at a time,** and what passes all five tests is counted on 100 paired trials.
+- **The classifier knows only its simulator.** Its accuracy says nothing about real machines. It names one of its 18 classes even for an unseen fault, never saw two faults at once, and is tied to one plan and one room.
+- **The assistant was not evaluated, and no medical physicist has reviewed the work.**
 - **Machine faults are one part of the risk.** Task Group 100 states that many errors in radiation oncology are failures of workflow and process, not of devices and software [4].
-- **The blind-spot findings are hypotheses.** Checking them needs real QA records: per-node pointing measurements, daily and end-to-end results over time, and service events with known causes.
+- **The findings are hypotheses.** Checking them needs real QA records: per-node pointing measurements, daily and end-to-end results over time, and service events with known causes.
 
 ## Disclaimer
 
@@ -264,6 +300,6 @@ RadoTester is not a medical device and is not for clinical use. It must not be u
 
 ## How this was built
 
-The code was written with AI coding assistance (Claude Code) under the owner's direction, and reviewed with independent adversarial checks: separate AI reviewer agents re-derived the geometry and the dose with their own reference code, and their findings were applied before the results above were produced.
+The code was written with AI coding assistance (Claude Code) under the owner's direction. All review was by separate AI reviewer agents, not by people: a first review with its own reference code, then three independent audits (classifier, coverage, key handling and security), each fix checked by a second independent agent. No medical physicist has reviewed the work.
 
 Licence: MIT, see [LICENSE](LICENSE).

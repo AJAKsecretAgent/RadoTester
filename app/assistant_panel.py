@@ -6,10 +6,11 @@ them. Without an API key the panel only says how to switch it on. The key
 goes from where it is found to the client and nowhere else: it is not shown,
 logged or kept in the session. A failure of the assistant is shown here as
 one plain sentence, whatever its cause, and never reaches the rest of the
-page.
+page. The type of an unexpected failure, and nothing else of it, is logged so
+that its cause can be told on the terminal the app was started from.
 """
 
-from contextlib import closing
+import logging
 
 import streamlit as st
 from dashboard_diagnosis import with_diagnosis
@@ -37,7 +38,43 @@ CAUTION = (
     "conversation starts again whenever the results on the page change."
 )
 
+# Logged when the assistant fails in a way that has no sentence of its own, and
+# when its client cannot be closed. Only the type of the error is given: its
+# message could hold text of the request.
+FAILURE_LOG = (
+    "Assistant panel: the question failed with an error of type %s "
+    "(its message is not logged)."
+)
+CONTEXT_LOG = (
+    "Assistant panel: the results could not be written for the assistant, "
+    "error of type %s (its message is not logged)."
+)
+CLOSE_LOG = (
+    "Assistant panel: closing the client failed with an error of type %s "
+    "(its message is not logged); the answer is not affected."
+)
+
+LOGGER = logging.getLogger(__name__)
+
 Turns = list[tuple[str, str]]
+
+
+def _type_name(error: Exception) -> str:
+    """Return the module and the name of the type of ``error``, nothing of its text."""
+    kind = type(error)
+    return f"{kind.__module__}.{kind.__qualname__}"
+
+
+def _close_quietly(client: assistant.AssistantClient) -> None:
+    """Close ``client``; an error of closing is logged by its type and goes no further.
+
+    The answer is complete, or has already failed, when the client is closed,
+    so a client that cannot be closed must not change what the page shows.
+    """
+    try:
+        client.close()
+    except Exception as error:
+        LOGGER.warning(CLOSE_LOG, _type_name(error))
 
 
 def _turns(context: str) -> Turns:
@@ -67,18 +104,24 @@ def _ask(api_key: str, context: str, turns: Turns, question: str) -> None:
 
     A declined answer is kept as the refusal message alone, without the
     unfinished text that came before it. The client is closed once the
-    answer has ended. An error that ``explain`` does not turn into a
-    sentence itself, such as a response that is not a stream of events, ends
-    the answer with one fixed sentence, which is all that is kept of the turn.
+    answer has ended, and an error of closing it leaves the answer as it is.
+    An error that ``explain`` does not turn into a sentence itself, such as a
+    response that is not a stream of events, ends the answer with one fixed
+    sentence, which is all that is kept of the turn; the type of the error is
+    logged.
     """
     with st.chat_message("user"):
         st.markdown(question)
     with st.chat_message("assistant"):
         try:
-            with closing(assistant.make_client(api_key)) as client:
+            client = assistant.make_client(api_key)
+            try:
                 pieces = assistant.explain(client, context, turns, question)
                 answer = str(st.write_stream(pieces))
-        except Exception:
+            finally:
+                _close_quietly(client)
+        except Exception as error:
+            LOGGER.error(FAILURE_LOG, _type_name(error))
             answer = assistant.UNEXPECTED_FAILURE_MESSAGE
             st.markdown(answer)
     if answer.endswith(assistant.REFUSAL_MESSAGE):
@@ -93,7 +136,7 @@ def render_assistant_panel(inputs: PanelInputs) -> None:
     explanation of the results and an input takes follow-up questions; the
     answers stream in and stay until the results change. Results that cannot
     be written as the document for the assistant leave only one plain
-    sentence in the panel.
+    sentence in the panel, and the type of the error in the log.
     """
     st.subheader(HEADING)
     api_key = assistant.resolve_api_key(REPO_ROOT)
@@ -103,7 +146,8 @@ def render_assistant_panel(inputs: PanelInputs) -> None:
     results = with_diagnosis(inputs.results, current_diagnosis(inputs.settings))
     try:
         context = assistant.build_context(results)
-    except ValueError:
+    except ValueError as error:
+        LOGGER.error(CONTEXT_LOG, _type_name(error))
         st.caption(assistant.UNEXPECTED_FAILURE_MESSAGE)
         return
     turns = _turns(context)

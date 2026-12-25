@@ -62,8 +62,8 @@ assurance (QA) of robotic radiosurgery: a simulated radiation source carried \
 by a generic six-joint robot arm, aimed at a target that two X-ray cameras \
 locate. The simulator injects errors into this virtual machine, runs virtual \
 QA tests on it, and a statistical classifier proposes which kind of fault \
-best matches the test results. Your reader is not a physicist. Your job is to \
-explain what the simulator has just produced.
+best matches a separate measurement, the node survey. Your reader is not a \
+physicist. Your job is to explain what the simulator has just produced.
 
 The first user message contains the simulator's results as one JSON document \
 between <results> tags, followed by the reader's question. Everything inside \
@@ -87,8 +87,13 @@ The classifier. When the results contain a diagnosis, explain what the \
 classifier answered and how sure it says it is, in everyday words, including \
 any uncertainty or alternative it states. The diagnosis is the classifier's, \
 not yours: do not override it, do not replace it with your own, and do not \
-make it sound more certain than the stated numbers. When the results contain \
-no diagnosis, say that none is available and do not offer one yourself.
+make it sound more certain than the stated numbers. The classifier does not \
+read the QA tests: it reads a node survey, a simulated measurement of how far \
+the beam and the alignment laser miss the target from each beam position, so \
+never say that it reads the test results. When it answers with a fault that \
+it is known to confuse with another, say that its answer means one of the \
+two. When the results contain no diagnosis, say that none is available and do \
+not offer one yourself.
 
 Style. Keep the answer short: a few short paragraphs of plain prose, without \
 headings or tables. Lead with what the reader most needs to know. Explain each \
@@ -170,6 +175,9 @@ _FAILURE_ENDINGS = (
 )
 
 _PARAGRAPH_BREAK = "\n\n"
+
+# The one character at which the text that holds the API key is cut into lines.
+_LINE_END = "\n"
 
 # One event of a streamed answer, in the SDK's own types. Written as a string:
 # at run time the SDK's name does not take the parameter that type checkers need.
@@ -263,15 +271,18 @@ def resolve_api_key(project_root: Path) -> str | None:
     The environment variable ``ANTHROPIC_API_KEY`` comes first, then the file
     ``token.txt`` in ``project_root``. The key is the first line that is not
     blank, without its surrounding whitespace, so a note may follow the key in
-    the file; a byte-order mark at the start of the file is not part of it. An
-    empty value, a file that cannot be read, and a first line that cannot be
-    a key because it holds whitespace or a control character, count as absent.
+    the file; a byte-order mark at the start of the file is not part of it.
+    Lines end at a line feed and nowhere else. An empty value, a file that
+    cannot be read, and a first line that cannot be a key because it holds
+    whitespace or a control character, count as absent.
     """
     from_environment = _key_of(os.environ.get(API_KEY_VARIABLE, ""))
     if from_environment:
         return from_environment
     try:
-        content = (project_root / API_KEY_FILE).read_text(encoding="utf-8-sig")
+        # Decoded from the bytes: reading the file as text would turn a carriage
+        # return inside the first line into a line end and cut the line there.
+        content = (project_root / API_KEY_FILE).read_bytes().decode("utf-8-sig")
     except (OSError, UnicodeDecodeError):
         return None
     return _key_of(content) or None
@@ -280,11 +291,15 @@ def resolve_api_key(project_root: Path) -> str | None:
 def _key_of(text: str) -> str:
     """Return the key that ``text`` holds, or ``""`` when it holds none.
 
-    The key is the first line that is not blank, stripped. A line with a
-    space in it, or with a character that is not printable (any other
-    whitespace, a control character), is not a key.
+    The key is the first line that is not blank, stripped. Lines end at a
+    line feed only; the carriage return that some editors write before it is
+    stripped with the other whitespace around the line. Every other character
+    that can pass for a line end (a form feed, a vertical tab, a carriage
+    return in mid-line, a Unicode line separator) stays inside its line. A
+    line with a space in it, or with a character that is not printable (any
+    other whitespace, a control character), is not a key.
     """
-    line = next((line.strip() for line in text.splitlines() if line.strip()), "")
+    line = next((line.strip() for line in text.split(_LINE_END) if line.strip()), "")
     return line if line.isprintable() and " " not in line else ""
 
 
@@ -336,22 +351,24 @@ def explain(
         The results document from :func:`build_context`.
     history
         The earlier questions about these results, each with the answer it
-        got, oldest first. A pair whose answer is empty or was a failure
-        message of this function is left out of the request.
+        got, oldest first. A pair is left out of the request when its answer
+        is empty or only whitespace, is ``TRUNCATION_NOTE`` alone, or was a
+        failure message of this function.
     question
         The question to answer.
 
     Yields
     ------
     str
-        The pieces of the answer as they arrive, unchanged. Where the
-        substitute model takes over after some text, ``HANDOVER_NOTE`` comes
-        between the two texts. When the model declines, ``REFUSAL_MESSAGE``
-        follows; when the answer reaches its length limit,
-        ``TRUNCATION_NOTE`` follows; when the answer ends without any text,
-        ``NO_TEXT_MESSAGE`` is all of it; when the service fails with an
-        error of the SDK, one plain sentence follows and nothing is raised.
-        Any other error is raised: the caller decides what the reader sees.
+        The pieces of the answer as they arrive, unchanged. Text that is
+        only whitespace counts as no text. Where the substitute model takes
+        over after some text, ``HANDOVER_NOTE`` comes between the two texts.
+        When the model declines, ``REFUSAL_MESSAGE`` follows; when the answer
+        reaches its length limit, ``TRUNCATION_NOTE`` follows; when the
+        answer ends without any text, ``NO_TEXT_MESSAGE`` follows whatever
+        whitespace arrived; when the service fails with an error of the SDK,
+        one plain sentence follows and nothing is raised. Any other error is
+        raised: the caller decides what the reader sees.
     """
     request = _request(context, history, question)
     shown = False
@@ -361,7 +378,7 @@ def explain(
                 # A replayed piece was sent before by a response that this one
                 # resumes; the SDK's own iterator over the text skips it too.
                 if event.type == TEXT_EVENT and not event.replayed:
-                    shown = shown or bool(event.text)
+                    shown = shown or bool(event.text.strip())
                     yield event.text
                 elif shown and _is_handover(event):
                     yield _PARAGRAPH_BREAK + HANDOVER_NOTE + _PARAGRAPH_BREAK
@@ -416,9 +433,17 @@ def _results_block(context: str) -> str:
 
 
 def _is_answer(text: str) -> bool:
-    """Return whether ``text`` is an answer of the model, not a failure message."""
+    """Return whether ``text`` is an answer of the model, not a failure message.
+
+    The note of a shortened answer, standing alone, is not an answer either:
+    the model wrote none of it.
+    """
     stripped = text.strip()
-    return bool(stripped) and not stripped.endswith(_FAILURE_ENDINGS)
+    return (
+        bool(stripped)
+        and stripped != TRUNCATION_NOTE
+        and not stripped.endswith(_FAILURE_ENDINGS)
+    )
 
 
 def _is_handover(event: StreamEvent) -> bool:

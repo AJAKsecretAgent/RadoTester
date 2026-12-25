@@ -177,13 +177,9 @@ def fit_model(data: TrainingData, task: FitTask) -> FittedModel:
     return FittedModel(pipeline, task.columns, data.class_count)
 
 
-def iteration_count(model: FittedModel) -> int:
-    """Return the number of iterations that the fit of ``model`` ran.
-
-    For a network these are epochs; for a logistic regression, the steps of
-    its solver.
-    """
-    return int(np.max(model.pipeline[-1].n_iter_))
+def epoch_count(model: FittedModel) -> int:
+    """Return the number of epochs that the fit of a network ran."""
+    return int(model.pipeline[-1].n_iter_)
 
 
 def _fit_chunk(data: TrainingData, tasks: Sequence[FitTask]) -> list[FittedModel]:

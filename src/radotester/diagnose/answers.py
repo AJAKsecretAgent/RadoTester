@@ -18,7 +18,7 @@ from radotester.diagnose.evaluate import (
     top_group_confidence,
     within_group,
 )
-from radotester.diagnose.model import Diagnoser, iteration_count
+from radotester.diagnose.model import Diagnoser, epoch_count
 from radotester.diagnose.survey import IntArray
 from radotester.transforms import BoolArray, FloatArray
 
@@ -120,5 +120,5 @@ def model_answers(
             for group in groups
             if len(group) > 1
         ),
-        epochs=iteration_count(diagnoser.model),
+        epochs=epoch_count(diagnoser.model),
     )

@@ -1,10 +1,11 @@
 """The numbers of the fault classifier study as text: the source of the model card.
 
 Run ``python -m radotester.diagnose.report <config directory>`` to simulate
-the data sets, fit every model and print every number that
+the data sets, fit every model and print the numbers that
 ``docs/model_card.md`` quotes for the present study, those of the smaller
-model that the dashboard trains included. All of them are measured on
-simulated surveys.
+model that the dashboard trains included. The card lists, under
+"Regenerating the numbers", the few it quotes that this command does not
+print. All of them are measured on simulated surveys.
 """
 
 import sys
@@ -247,10 +248,7 @@ def _details(study: DiagnosisStudy) -> list[str]:
     """Return the lines behind the text of the model card beyond its tables."""
     keys = study.diagnoser.class_keys
     validation = study.validation_abstention
-    linear, absolute = study.logistic_iterations
     return [
-        f"iterations of the logistic regressions: {linear} on the numbers, "
-        f"{absolute} on the numbers and their absolute values",
         *_group_rule(study),
         *_signatures(study),
         *_probes(study),

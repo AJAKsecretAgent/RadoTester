@@ -57,7 +57,6 @@ from radotester.diagnose.model import (
     TrainingData,
     diagnoser_from_model,
     fit_models,
-    iteration_count,
     predict_probabilities,
     train_diagnoser,
 )
@@ -270,9 +269,6 @@ class DiagnosisStudy:
         Validation accuracies behind the choices.
     scores
         Test scores of the network and of the baselines.
-    logistic_iterations
-        Iterations that the solver of the logistic regression ran, on the
-        numbers and on the numbers with their absolute values.
     confusion
         Confusion matrix of the test set, rows the true class, shape
         (n_classes, n_classes), counts.
@@ -315,7 +311,6 @@ class DiagnosisStudy:
     set_sizes: tuple[int, int, int]
     selection: Selection
     scores: HeldOutScores
-    logistic_iterations: tuple[int, int]
     confusion: FloatArray
     recall: tuple[Proportion, ...]
     precision: tuple[Proportion, ...]
@@ -696,10 +691,6 @@ def _measure(
             score_model(fitted.logistic, test, level),
             score_model(fitted.logistic_absolute, test, level),
             score_model(fitted.majority, test, level),
-        ),
-        logistic_iterations=(
-            iteration_count(fitted.logistic),
-            iteration_count(fitted.logistic_absolute),
         ),
         confusion=counts.astype(np.float64),
         recall=recalls(counts, level),

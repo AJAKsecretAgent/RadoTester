@@ -6,6 +6,7 @@ The chunks are handed to worker processes and their results come back in the
 order of the items.
 """
 
+import multiprocessing
 from collections.abc import Callable, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
@@ -18,6 +19,13 @@ ResultT = TypeVar("ResultT")
 
 # With this many workers the chunks run in the calling process.
 IN_PROCESS_WORKER_COUNT = 1
+# How the worker processes are started, the same on every platform. Left to
+# the platform it would be "spawn" on macOS and Windows but "fork" on Linux
+# with Python 3.11 to 3.13. Every result of this project was computed and
+# tested with "spawn"; a forked worker is a copy of a process that may hold
+# the threads of the numeric libraries and an OpenGL context, and such a copy
+# is not safe to compute in.
+START_METHOD = "spawn"
 
 
 @dataclass(frozen=True)
@@ -73,7 +81,8 @@ def map_chunks(
         Called once per chunk with ``shared`` and the items of the chunk. With
         more than one worker it runs in other processes, so it must be a
         function defined at the top level of an importable module, and it,
-        ``shared``, the items and its results must be picklable.
+        ``shared``, the items and its results must be picklable. The other
+        processes are started afresh (``START_METHOD``) on every platform.
     shared
         What every call needs besides its items, the simulator for instance;
         it is passed to every worker as an argument.
@@ -92,5 +101,8 @@ def map_chunks(
     call = partial(function, shared)
     if settings.worker_count == IN_PROCESS_WORKER_COUNT:
         return [call(chunk) for chunk in chunks]
-    with ProcessPoolExecutor(max_workers=settings.worker_count) as pool:
+    with ProcessPoolExecutor(
+        max_workers=settings.worker_count,
+        mp_context=multiprocessing.get_context(START_METHOD),
+    ) as pool:
         return list(pool.map(call, chunks))
