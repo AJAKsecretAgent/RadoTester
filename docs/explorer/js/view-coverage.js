@@ -169,7 +169,7 @@ export function createCoverageView(root, data, state, api) {
     { class: "fine", id: "matrix-key" },
     `A size: the smallest size of the fault that the test fails on at least ${levelText} of its simulated machines; the bar under it marks that part of the fault's range. `,
     `Hatched: the test stays below ${levelText} over the whole range, and the cell gives the largest share it reaches. `,
-    "A dash: the test fails on no machine at any size. An asterisk: not decided by this number of trials.",
+    "A dash: the test fails on no machine at any size tried. An asterisk: not decided by this number of trials.",
   );
   const matrix = el(
     "table",
@@ -356,7 +356,7 @@ export function createCoverageView(root, data, state, api) {
         el(
           "p",
           {},
-          `The ${test.label.toLowerCase()} (${technicalName(test).toLowerCase()}, ${frequency(test)}) never reaches the ${levelText} level for this fault. At most it fails on `,
+          `The ${test.label.toLowerCase()} (${technicalName(test).toLowerCase()}, ${frequency(test)}) stays below the ${levelText} level for this fault at every size tried. At most it fails on `,
           b(`${row.failed[step][column]} of ${trials}`),
           ` simulated machines (${pct(highest)}), at ${magnitudeText(row.magnitudes[step], row.unit)}.`,
           undecided ? ` The interval of that share contains ${levelText}, so this entry is not decided.` : "",
@@ -548,7 +548,7 @@ export function createCoverageView(root, data, state, api) {
     el(
       "article",
       { class: "finding" },
-      el("h3", {}, "One camera out of place: caught about nine times in ten, and the rest does little harm"),
+      el("h3", {}, "One camera out of place: caught about nine times in ten, and the rest moves the dose little"),
       el(
         "p",
         {},
@@ -556,7 +556,7 @@ export function createCoverageView(root, data, state, api) {
         b(ofTrials("imager_shift_one", "ball_target", 3)),
         ` in the shipped run, and ${INDEPENDENT.oneCameraShiftDaily} in an independent check. The monthly rehearsal fails on `,
         b(ofTrials("imager_shift_one", "end_to_end", 3)),
-        ". No test reaches the level for this fault, nor for a tilt of one camera (",
+        ". Within the sizes tried no test reaches the level for this fault, nor for a tilt of one camera (",
         b(ofTrials("imager_tilt_one", "ball_target", oneTilt.magnitudes[10])),
         " at the largest size, not decided).",
       ),
@@ -565,7 +565,7 @@ export function createCoverageView(root, data, state, api) {
         {},
         "The direction of the shift is drawn at random. A camera moved along its own line of sight sees almost the same picture, so the target estimate and the dose hardly change: ",
         `on an error-free machine without noise, 3 mm along the camera's own line of sight changes the daily reading by ${AUDIT.ownLineOfSightMm} mm, against ${AUDIT.otherLineOfSightMm} mm along the other camera's line of sight (measured for the audit). `,
-        "Those occurrences pass every test, and a larger shift would not change that. On the ",
+        "Occurrences near that direction pass every test and move the dose little, and a larger shift would not change that for the directions on the line of sight itself. On the ",
         b(`${oneShift.slip.passed_count} of ${paired}`),
         " machines that pass all five tests at 3 mm, the dose moves ",
         b(mm(oneShift.slip.passed.shift_mm)),
@@ -677,6 +677,7 @@ export function createCoverageView(root, data, state, api) {
       el(
         "div",
         { class: "matrix-block" },
+        el("p", { class: "fine scroll-hint" }, "The table is wider than a narrow screen and scrolls sideways."),
         el("div", { class: "matrix-scroll", tabindex: "0", role: "region", "aria-label": "Fault by test matrix" }, matrix),
         matrixKey,
       ),

@@ -522,6 +522,21 @@ cite {
   min-width: 0;
 }
 
+/* Said only where a wide table does not fit: on narrow screens. */
+.scroll-hint {
+  margin-bottom: 6px;
+}
+
+.confusion-block {
+  min-width: 0;
+}
+
+@media (min-width: 1080px) {
+  .scroll-hint {
+    display: none;
+  }
+}
+
 .tip {
   position: absolute;
   z-index: 20;
@@ -1491,6 +1506,35 @@ cite {
   padding-left: 20px;
 }
 
+/* A note of the project's reviewer under a recorded answer. It is ruled
+   with a dashed line and sits on the page colour, so that it cannot be
+   taken for the recorded text above it. */
+.assistant-body .recorded {
+  max-width: none;
+}
+
+.review-note {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 1px dashed var(--ink);
+  background: var(--paper);
+  font-size: 13.5px;
+}
+
+.review-note h3 {
+  font-size: 14px;
+}
+
+.review-note ul {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding-left: 20px;
+}
+
 /* ------------------------------------------------------------ view 2: coverage */
 
 .coverage-layout {
@@ -1684,6 +1728,20 @@ cite {
 
 .tile:last-child {
   border-right: 0;
+}
+
+/* In one column the tiles are ruled below, not at the side. */
+@media (max-width: 519px) {
+  .tile {
+    margin-right: 0;
+    padding-right: 0;
+    border-right: 0;
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .tile:last-child {
+    border-bottom: 0;
+  }
 }
 
 .tile-label {

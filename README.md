@@ -10,11 +10,25 @@ RadoTester is an open-source Python simulator that puts faults into a virtual ro
 
 ## Try it without installing
 
-The explorer is a static web page that needs no install. Pick one of the 17 faults and a size, and it shows the dose on two virtual films against the plan, the five QA tests, a map of the survey of all 140 beam positions that the classifier reads, and the classifier's answer with its verdict. Six scenarios come with an explanation recorded from the language-model assistant. Further views show the fault-by-test coverage matrix with detection curves, the classifier's evaluation, the error budget and the limits. One deterministic command, `make explorer-data`, exports its data from the configs and a seed.
+The explorer is a static web page with five views. It adds no result of its own: it reads data that one deterministic command, `make explorer-data`, exports from the configs and a seed, and the language-model explanations it shows are recordings.
+
+<p align="center">
+  <img src="docs/explorer/screens/explorer_break.png" width="860" alt="The explorer's first view, Break the machine, with the prepared machine A fault that is caught selected: the joint 1 angle sensor reads wrong by 1 mrad. On the left, the six machines to start with and the list of faults. At the top, the slider Size of the fault and a summary: dose centre off plan 1.57 mm, fail; 3 of 5 routine tests fail; classifier right. Below, the planned and the delivered dose on the axial and the sagittal film, two loupes with the 0.95 mm tolerance drawn as a dashed circle, and the width of the dose edge, 2.78 mm against 2.77 mm planned">
+</p>
+
+| View | What it shows |
+|---|---|
+| Break the machine | Pick one of the 17 faults under "Or break one part yourself" and set "Size of the fault" in ten steps, or pick "No fault", or pick one of the "Six machines to start with": "Nothing is broken", "A fault that is caught", "Only the annual test notices", "The classifier names the other fault of a pair", "The classifier gives no answer" and "A blur without a shift". The view shows the planned and the delivered dose on two films with the 0.95 mm tolerance drawn to scale, the five routine tests with pass or fail and how often each fails over many simulated machines, the node survey of the 140 beam positions that the classifier reads, the classifier's answer with its verdict, and, for the six prepared machines, an explanation recorded from the language-model assistant. Every case is one example machine (seed 0) with one fault at one size |
+| What the tests catch | The fault-by-test coverage matrix, which says how often a test catches a fault over many simulated machines. Selecting a cell gives its detection curve with intervals, the 95 % level and the time to detection |
+| The classifier | Accuracy on held-out simulated surveys with intervals, the baselines, the confusion matrix, the three confused pairs, accuracy against the number of nodes, calibration, and what declining to answer costs on fault-free machines |
+| Error budget | What each error source contributes, the end-to-end result of a machine in working order against the tolerance and against published measurements, and a systematic error against a random one |
+| Trust and limits | How the results were checked, what they cannot tell, how the project uses AI, and where to read more |
+
+Where a hosted copy has been shared, its address is on the next line.
 
 <!-- EXPLORER_LINK -->
 
-For a local copy, run `make explorer` ([Quickstart](#quickstart)).
+To open it locally, run `make explorer` and open http://127.0.0.1:8765/ ([Quickstart](#quickstart)). Without uv, any static file server pointed at `docs/explorer/` works.
 
 ## What it is and what it asks
 
@@ -167,18 +181,20 @@ The dashboard can ask a language model to explain the page in everyday words. Ea
 |---|---|
 | Sent with each question | The assistant's fixed instructions; the results on the page as one JSON document (simulated numbers, pass or fail flags, labels, tolerances, the slider settings, the injected fault, the seed, and the classifier's diagnosis when one has been run); the question, as typed; the earlier questions and answers of the same conversation; the SDK's own headers (its version, the Python version, the operating system family and the processor architecture) |
 | Not sent | No file path, user name or host name. The simulator holds no patient data |
-| What the instructions tell the model | To treat the results as data, to use no other numbers, to give no clinical or treatment advice, never to say whether a real machine is safe to use, and not to override the classifier's answer |
+| What the instructions tell the model | To treat the results as data, to use no other numbers, to give no clinical or treatment advice, never to say whether a real machine is safe to use, not to override the classifier's answer, and never to say that the classifier reads the test results: it reads the node survey |
 | How the service is called | Model `claude-opus-5-5`, streamed, at most 8000 tokens per answer (tokens are the units in which the service counts text). A request that this model declines is passed by the service to its recommended substitute model |
+| Requests made to the real service so far | 13, all on 25 December 2026 through the project's own code: one test request on a hand-written results document (1,743 characters in about 12 s, read as accurate and in plain language), then two rounds of six recorded explanations for the explorer. The first round was discarded ([Responsible use of AI](#responsible-use-of-ai)). The explorer shows the second round, recorded with `claude-opus-5-5` at the 8000-token limit; none of its six answers was cut short, declined or taken over by a substitute model |
 
 The output is captioned as generated, possibly wrong and not clinical advice. A failed request ends as one plain sentence in the panel.
 
-The automated tests use a scripted stand-in for the service. One request was made to the real service on 25 December 2026 through the project's assistant module on a hand-written results document (1,743 characters in about 12 s, read as accurate and in plain language), and six answers were recorded for the explorer. That is not an evaluation: the effect of the instructions on real answers was not measured.
+The automated tests use a scripted stand-in for the service. The 13 requests made to the real service show that the assistant works. They are not an evaluation: how well the instructions hold over many real answers was not measured.
 
 ### Responsible use of AI
 
 - **Simulated data only.** There are no patient data and no real-machine data anywhere in the project.
 - **Held-out evaluation and abstention.** Accuracies are measured on data that no fit and no decision had seen, with 95 % intervals and a simple baseline. Below its threshold the classifier gives no answer.
 - **A labelled assistant, no stored secrets.** The assistant's text is marked as generated, and the code puts the API key in no prompt, on no page and in no file.
+- **Recorded answers, redone once.** In the first round of explorer recordings, most of the six answers said that the classifier reads the test results. It reads the node survey. The project's own instructions to the assistant had described the classifier as matching a fault to the test results. That wording was corrected, a sentence saying what the classifier reads and a sentence on confused pairs were added, the first round was discarded, and all six were recorded again. A reviewer (an AI agent, not a person) then compared every number and statement of the six answers with the documents the model was given. The numbers agree; four answers contain a statement that is wrong or goes beyond its document, five statements in all. The recordings are left as recorded, and the page shows a reviewer's note under each answer.
 - **No claim beyond the simulator.** An AAPM task group report on computer-aided diagnosis in medical imaging states that most published machine-learning models for clinical decision support are not ready for clinical deployment [17], and a joint ESTRO and AAPM guideline covers the development, clinical validation and reporting of AI models in radiation therapy [18]. This classifier has had no such validation.
 
 ## The dashboard
@@ -210,16 +226,16 @@ Prerequisites: Python 3.11 or newer and [uv](https://docs.astral.sh/uv/).
 git clone -b SlayHacks https://github.com/AJAKsecretAgent/RadoTester.git
 cd RadoTester
 uv sync             # install the locked environment
-make explorer       # serve the explorer page in docs/explorer/ to this computer only
+make explorer       # serve the explorer page in docs/explorer/ to this computer only, at http://127.0.0.1:8765/
 make app            # start the dashboard; its classifier trains once at start-up, about 20 seconds on a quiet machine
-make figures        # regenerate every figure in docs/assets/: about 10 minutes on an idle 10-core laptop
+make figures        # regenerate every figure in docs/assets/: about 9 minutes on an idle 10-core laptop
 make explorer-data  # recompute the explorer's data from the configs and a seed (recorded assistant answers are kept)
-make test           # more than 2,300 tests: about 4 minutes on an idle 10-core laptop
+make test           # 2,393 tests: just under 4 minutes on an idle 10-core laptop
 make lint           # ruff check and format check
 make typecheck      # mypy --strict on src/
 ```
 
-On Linux without a display, offscreen rendering needs `MUJOCO_GL=egl`, as set in [.github/workflows/ci.yml](.github/workflows/ci.yml). The automated checks in that file run on pushes to `main` and `SlayHacks` and on pull requests, with a 90-minute limit. They have never run on GitHub, and the Linux runner and Python 3.11 are untested locally at the time of writing. Worker processes are started afresh (the `spawn` method) on every platform.
+On Linux without a display, offscreen rendering needs `MUJOCO_GL=egl`, as set in [.github/workflows/ci.yml](.github/workflows/ci.yml). The automated checks in that file run on pushes to `main` and `SlayHacks` and on pull requests, with a 90-minute limit. A push on 25 December probably started them once on GitHub; their result is not known to us, so Linux counts as untested. Local runs used Python 3.12. In a fresh clone on Python 3.11, where the lock file selects older NumPy and SciPy releases, the style check, the strict type check and all 2,393 tests also pass; the figures were not regenerated there. Worker processes are started afresh (the `spawn` method) on every platform.
 
 To turn the assistant on, set the environment variable `ANTHROPIC_API_KEY` before `make app`, or put the key on the first line of a git-ignored file named `token.txt` in the project root. Never commit a key.
 
@@ -231,7 +247,7 @@ To turn the assistant on, set the environment variable `ANTHROPIC_API_KEY` befor
 | A rigid shift is recovered | Shifts of up to 2 mm are read back from the films to about 0.02 mm (test bound 0.025 mm); most of the remainder comes from attenuation, because the phantom does not move with the beams | `tests/test_dose.py::test_rigid_shift_of_the_beams_is_recovered`, `tests/test_simulation.py::test_registration_bias_shifts_the_dose_by_the_bias` |
 | The total is a vector magnitude | Components of 0.08, −0.07 and −0.16 mm give 0.19 mm, as in a published table [7] | `tests/test_dose.py::test_total_is_the_length_of_the_offset` |
 | Small independent errors add in quadrature | 0.217 mm for all sources together, 0.209 mm as the root sum of squares (500 deliveries) | `docs/assets/error_budget.png`; `tests/test_montecarlo_e2e.py::test_small_independent_errors_agree_with_root_sum_square` |
-| Seeded runs are identical | Bit-identical results for any number of worker processes. Before the audits a fresh clone regenerated all 11 figures byte for byte on one machine (macOS, Python 3.12); the two coverage figures rebuilt after the audits were byte-identical across two builds. Other platforms and Python 3.11 are untested | `tests/test_montecarlo_e2e.py`, `tests/test_coverage.py`, `tests/test_make_figures.py` |
+| Seeded runs are identical | Bit-identical results for any number of worker processes. Before the audits a fresh clone regenerated all 11 figures byte for byte on one machine (macOS, Python 3.12); after the audits and the last edits, two builds of all 11 figures on that machine on 25 December 2026 were byte-identical. The figures were not regenerated on another platform or on Python 3.11 | `tests/test_montecarlo_e2e.py`, `tests/test_coverage.py`, `tests/test_make_figures.py` |
 | Each fault is caught by the test designed for it at its largest size | On an otherwise perfect machine: 16 of 17 faults in each of the three seeded runs that the test states (registration noise has a check of its own, because its detection depends on the noise draw; faults with a drawn direction can pass in other draws). On machines at the error budget, at the 95 % level: 15 of 17; the exceptions are the shift and the tilt of one camera. Registration noise is among the 15 on an entry that the shipped run leaves undecided (481 of 500 trials at 2 mm; 6000 independent trials gave 96.4 %) | `tests/test_faults.py`, `tests/test_coverage.py`, `docs/assets/coverage_matrix.png` |
 | Independent review with separate reference code | The reviewers were separate AI agents, not people. One reviewer's own kinematics, imaging, dose and metric code agreed with the package to 2.4 × 10⁻¹¹ mm on the beams and 2 × 10⁻¹³ mm on offset and blur. The review's main finding: the blur metric read a pure shift as up to 0.06 mm of blur. Fixed (the plan now reads 2.77 mm, not 2.82 mm), together with an approximation in the tool error and missing input checks | Commit `efcf19d`; `tests/test_simulation.py::test_blur_does_not_depend_on_where_the_dose_sits_inside_a_pixel`; [docs/frames.md](docs/frames.md) |
 | Three independent audits after the first complete version: classifier, coverage, key handling and security | The auditors were AI reviewer agents, not people, and no medical physicist has reviewed the work. They overturned five things. (1) The ranking of unnoticed harm: its figure averaged over occurrences that a test catches, and now draws only those that pass all five tests. (2) Two coverage results that sat on the 95 % detection threshold and did not hold with other seeds: registration noise "caught from 1.6 mm", and the size at which the tilt of both cameras counted as unnoticed. The film-free tests now have 500 trials and undecided entries are marked. (3) The claim that all three confused pairs are indistinguishable: two are equivalent in kind, the third is a limit of the network. (4) A strawman baseline: the only comparison was a linear model, which cannot work on this problem. (5) A dashboard that listened on every network interface. Each fix was checked by a second independent agent | [docs/model_card.md](docs/model_card.md), `configs/coverage.yaml`, `.streamlit/config.toml`, the two coverage figures |

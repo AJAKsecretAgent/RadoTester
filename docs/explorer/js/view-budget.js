@@ -10,16 +10,26 @@ import { b, count, el, linear, mm, mm3, onResize, onThemeChange, pct, responsive
 const HISTOGRAM_HEIGHT = 300;
 const PROFILE_HEIGHT = 300;
 
-// Published static end-to-end results that the project's README cites.
-// The band drawn on the histogram is the first of them.
+// Published static end-to-end results that the project's README cites
+// (its references 2, 7 and 9). The band drawn on the histogram is the first
+// of them; its report is the one that meta.json lists under `source`. The
+// third was checked against the abstract of its paper only.
 const PUBLISHED = {
   band: { from: 0.3, to: 0.7, source: "the 2011 report" },
   studies:
-    "0.29 \u00b1 0.10 to 0.53 \u00b1 0.16 mm in one commissioning study (Phys Med Biol 2008;53:4697) and 0.40 \u00b1 0.18 to 0.55 \u00b1 0.20 mm in more than 200 film tests on one system (Phys Med Biol 2018;63:165015)",
+    "0.29 \u00b1 0.10 to 0.53 \u00b1 0.16 mm in one commissioning study of one system (Phys Med Biol 2008;53(17):4697-4718) and 0.40 \u00b1 0.18 to 0.55 \u00b1 0.20 mm in more than 200 film tests on one system (Phys Med Biol 2018;63(16):165015; abstract read only)",
 };
+
+/** Journal, volume and pages of a report of meta.json, without its authors. */
+function journalOf(report) {
+  const found = report ? report.citation.match(/",\s*([^,]+),\s*doi/) : null;
+  return found ? found[1] : "";
+}
 
 export function createBudgetView(root, data) {
   const { meta, budget } = data;
+  const bandJournal = journalOf(meta.reports.find((report) => report.name === PUBLISHED.band.source));
+  const bandSource = bandJournal ? `${PUBLISHED.band.source}, ${bandJournal}` : PUBLISHED.band.source;
   const sourceMeta = new Map(meta.error_sources.map((source) => [source.key, source]));
   const alone = budget.alone;
   const ranked = alone.sources
@@ -288,7 +298,7 @@ export function createBudgetView(root, data) {
     el(
       "section",
       { class: "instrument", "aria-labelledby": "histogram-heading" },
-      el("h2", { id: "histogram-heading" }, "The end-to-end result of a healthy machine, and an honest mismatch"),
+      el("h2", { id: "histogram-heading" }, "The end-to-end result of a healthy machine, and where it differs from published values"),
       el(
         "p",
         {},
@@ -304,7 +314,7 @@ export function createBudgetView(root, data) {
       el(
         "p",
         {},
-        `This is lower than published measurements on real machines: ${PUBLISHED.band.from} to ${PUBLISHED.band.to} mm for a well-calibrated system (${PUBLISHED.band.source}), ${PUBLISHED.studies}. `,
+        `This is lower than published measurements on real machines: ${PUBLISHED.band.from} to ${PUBLISHED.band.to} mm for a well-calibrated system (${bandSource}), ${PUBLISHED.studies}. `,
         "The likely reason, which was not tested, is that the model leaves out contributors of a real test: film and phantom set-up, CT and planning resolution, dose calculation, mechanical play, and more.",
       ),
     ),

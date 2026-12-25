@@ -39,6 +39,18 @@ const GAP_SPAN_MM = 5;
 export const OPENING_SCENARIO = "encoder_offset_joint_1-05";
 // The size a fault is set to when it is picked from the list: mid-range.
 const OPENING_STEP = 5;
+// From this width on the list of machines stands beside the instruments
+// (the same breakpoint as in the style sheet).
+const WIDE_LAYOUT = "(min-width: 1080px)";
+
+// The prepared machines whose recorded answer carries a correction by the
+// project's reviewer (see `corrections` below).
+export const CORRECTED_ANSWERS = [
+  "encoder_offset_joint_1-05",
+  "thermal_expansion-08",
+  "tool_offset-05",
+  "registration_bias-04",
+];
 
 const VERDICTS = {
   right: { label: "Right", kind: "pass" },
@@ -127,7 +139,7 @@ export function createBreakView(root, data, state, api) {
         type: "button",
         class: "story",
         id: `story-${index + 1}`,
-        onclick: () => select(story.scenario),
+        onclick: () => pick(story.scenario),
       },
       el("span", { class: "story-title" }, story.title),
       el("span", { class: "story-why" }, story.why),
@@ -137,7 +149,7 @@ export function createBreakView(root, data, state, api) {
   const faultButtons = new Map();
   const noFaultButton = el(
     "button",
-    { type: "button", class: "fault-button no-fault", id: "fault-no_fault", onclick: () => select("no_fault") },
+    { type: "button", class: "fault-button no-fault", id: "fault-no_fault", onclick: () => pick("no_fault") },
     "No fault",
   );
   faultButtons.set("no_fault", noFaultButton);
@@ -157,7 +169,7 @@ export function createBreakView(root, data, state, api) {
               class: "fault-button",
               id: `fault-${key}`,
               title: faultByKey.get(key).technical,
-              onclick: () => select(scenarioId(key, current.fault === key ? current.step : OPENING_STEP)),
+              onclick: () => pick(scenarioId(key, current.fault === key ? current.step : OPENING_STEP)),
             },
             faultByKey.get(key).label,
           );
@@ -328,10 +340,21 @@ export function createBreakView(root, data, state, api) {
   // ------------------------------------------------------------ node survey
 
   const skyCanvases = {
-    beam: el("canvas", { role: "img", "aria-label": "Miss of the image-guided beam at each of the 140 nodes" }),
-    laser: el("canvas", { role: "img", "aria-label": "Miss of the alignment laser at each of the 140 nodes" }),
+    beam: el("canvas", {
+      role: "img",
+      tabindex: "0",
+      "aria-label": `Miss of the image-guided beam at each of the ${meta.nodes.count} nodes. The arrow keys step through the nodes.`,
+    }),
+    laser: el("canvas", {
+      role: "img",
+      tabindex: "0",
+      "aria-label": `Miss of the alignment laser at each of the ${meta.nodes.count} nodes. The arrow keys step through the nodes.`,
+    }),
   };
-  const skyNotes = { beam: el("p", { class: "sky-note" }), laser: el("p", { class: "sky-note" }) };
+  const skyNotes = {
+    beam: el("p", { class: "sky-note", "aria-live": "polite" }),
+    laser: el("p", { class: "sky-note", "aria-live": "polite" }),
+  };
   const gapBars = el("div", { class: "gaps" });
   const ballNodes = meta.nodes.ball_target_nodes;
   const laserNode = meta.nodes.laser_coincidence_node;
@@ -472,7 +495,19 @@ export function createBreakView(root, data, state, api) {
     assistantPanel,
     el("p", { class: "fine" }, scenarios.scheme),
   );
-  root.append(el("div", { class: "break-layout" }, rail, bench));
+  root.append(
+    el(
+      "header",
+      { class: "view-head" },
+      el(
+        "p",
+        { class: "lead" },
+        "This is a simulated robotic radiosurgery machine with its five routine QA tests and a fault classifier. ",
+        "Pick a broken part, move its size, and watch what the tests and the classifier do. The six prepared machines are the place to start.",
+      ),
+    ),
+    el("div", { class: "break-layout" }, rail, bench),
+  );
 
   // ------------------------------------------------------------ drawing
 
@@ -841,8 +876,8 @@ export function createBreakView(root, data, state, api) {
   function describeNode(kind, node, scenario) {
     if (node === null) {
       return kind === "beam"
-        ? "Move the pointer over a node to read its miss."
-        : "The laser does not use the cameras, so imaging faults leave this map as it is.";
+        ? "Move the pointer over a node, or select the map and press the arrow keys, to read its miss."
+        : "The laser does not use the cameras, so imaging faults leave this map as it is. The arrow keys read its nodes as well.";
     }
     const values = scenario.survey[kind];
     const size = Math.hypot(values[2 * node], values[2 * node + 1]) * missStep;
@@ -964,6 +999,77 @@ export function createBreakView(root, data, state, api) {
     );
   }
 
+  // Corrections of the project's reviewer to the recorded answers, by
+  // scenario id. A recording is never edited. Each answer was compared,
+  // number by number and statement by statement, with the document the
+  // model was given; a scenario that is not listed here had no discrepancy.
+  // The numbers in the corrections are read from the data files.
+  function corrections(scenario) {
+    const e2e = scenario.end_to_end;
+    const dose = meta.tests.findIndex((test) => test.key === "delivery_qa");
+    const laser = meta.tests.findIndex((test) => test.key === "laser_coincidence");
+    const gamma = meta.tests[dose].settings.gamma;
+    const doseRule = `a point agrees when the delivered dose differs from the planned dose by no more than ${trim(gamma.dose_percent)} % of the largest planned dose on that film, or when the same dose is found within ${trim(gamma.distance_mm)} mm (the gamma index, which combines the two limits)`;
+    const answer = scenario.classifier;
+    if (scenario.id === "encoder_offset_joint_1-05") {
+      const fault = faultByKey.get(scenario.fault);
+      const row = coverageByKey.get(scenario.fault);
+      const laserFaults = coverage.faults
+        .filter((entry) => entry.failed.some((counts) => counts[laser] > 0))
+        .map((entry) => `\u201c${labelOf(entry.key)}\u201d`);
+      return [
+        `The answer says that the dose pattern check \u201ccompares the shape of the dose, not its exact position\u201d. In this simulator the check compares the delivered films with the planned films point by point, and ${doseRule}. The dose centre is ${mm(
+          e2e.total_mm,
+        )} off the plan here, less than that distance. With this fault at ${magnitudeText(fault.max_magnitude, fault.unit)} the check fails on ${
+          row.failed[row.failed.length - 1][dose]
+        } of ${coverage.trial_counts[dose]} simulated machines, so it does react to position.`,
+        `The answer says that the laser pointer check does not show the fault because it uses one arm position. That reason is the model's own and is not in the document it was given. The check measures the distance between the alignment laser and the radiation beam, which the arm carries together, and its reading is the same to a hundredth of a millimetre with and without this fault (${mm(
+          scenario.qa[laser].value,
+        )} against ${mm(byId.get("no_fault").qa[laser].value)}). In the coverage study it fails only for ${laserFaults.join(" and ")}.`,
+      ];
+    }
+    if (scenario.id === "thermal_expansion-08") {
+      return [
+        "The answer calls the arm path check the only test that checks every beam position. The full treatment rehearsal and the dose pattern check also deliver the whole plan, from every beam position, but they read the summed dose on two films. The arm path check is the only test that measures the miss of each position by itself.",
+      ];
+    }
+    if (scenario.id === "tool_offset-05") {
+      return [
+        `The answer says that the probability of the first candidate falls below a bar of about 92 % for naming a single fault. For a fault that the classifier confuses with another, the bar is not applied to that fault alone. The classifier answers when the probability of its answer together with the other fault of the pair reaches ${pct(
+          scenarios.classifier.answer_threshold,
+        )}, and here that sum rounds to ${pct(answer.group_probability)}, so it did answer. As the recorded text goes on to say, the answer is to be read as one of the two faults.`,
+      ];
+    }
+    if (scenario.id === "registration_bias-04") {
+      return [
+        `The answer lists the dose pattern check among the checks that do not use the cameras. In this simulator that check reads films of a delivery made under camera guidance, as the full treatment rehearsal does. In its comparison ${doseRule}, and the dose centre is ${mm(
+          e2e.total_mm,
+        )} off the plan here.`,
+      ];
+    }
+    return [];
+  }
+
+  function reviewNote(scenario) {
+    const found = CORRECTED_ANSWERS.includes(scenario.id) ? corrections(scenario) : [];
+    return el(
+      "aside",
+      { class: "review-note" },
+      el("h3", {}, "Reviewer's note, added by the project. It is not part of the recorded answer."),
+      el(
+        "p",
+        {},
+        "A reviewer (an AI agent, not a person) compared every number and statement of this answer with the document the model was given. ",
+        found.length
+          ? `The numbers agree with the document. ${
+              found.length === 1 ? "One statement needs" : found.length === 2 ? "Two statements need" : `${found.length} statements need`
+            } a correction:`
+          : "No discrepancy was found.",
+      ),
+      found.length ? el("ul", {}, found.map((text) => el("li", {}, text))) : null,
+    );
+  }
+
   function renderAssistant(scenario) {
     const entry = recorded.find((item) => item.scenario === scenario.id);
     const jumps = recorded
@@ -975,8 +1081,12 @@ export function createBreakView(root, data, state, api) {
           item.title,
         ),
       );
-    const provenance =
-      "Each explanation was recorded once through the project's own code path and is not generated live on this page.";
+    const provenance = [
+      "The explanations were recorded ahead of time through the project's own code and are not generated live on this page. ",
+      "They are the second recording; the first was discarded, and ",
+      el("a", { href: "#trust" }, "Trust and limits"),
+      " says why.",
+    ];
     if (entry) {
       assistantBody.replaceChildren(
         el(
@@ -984,9 +1094,12 @@ export function createBreakView(root, data, state, api) {
           { class: "recorded-label" },
           "Recorded answer of the language model ",
           el("code", {}, entry.model),
-          `, recorded on ${entry.recorded_on}. ${provenance} The model was given the numbers of this machine as one document and the question \u201c${entry.question}\u201d`,
+          `, recorded on ${entry.recorded_on}. `,
+          provenance,
+          ` The model was given the numbers of this machine as one document and the question \u201c${entry.question}\u201d`,
         ),
         el("blockquote", { class: "recorded" }, recordedText(entry.answer)),
+        reviewNote(scenario),
         jumps.length
           ? el("div", { class: "jumps" }, el("span", {}, "Other machines with a recorded explanation:"), jumps)
           : null,
@@ -1047,6 +1160,14 @@ export function createBreakView(root, data, state, api) {
     api.changed();
   }
 
+  // A machine picked from the list. On a narrow screen the list lies above
+  // the instruments, so the page moves to the result of the pick.
+  function pick(id) {
+    select(id);
+    if (window.matchMedia(WIDE_LAYOUT).matches) return;
+    controlBar.scrollIntoView({ block: "start", behavior: reducedMotion() ? "auto" : "smooth" });
+  }
+
   for (const kind of ["beam", "laser"]) {
     const canvas = skyCanvases[kind];
     canvas.addEventListener("pointermove", (event) => {
@@ -1057,6 +1178,28 @@ export function createBreakView(root, data, state, api) {
       drawAll();
     });
     canvas.addEventListener("pointerleave", () => {
+      picked[kind] = null;
+      renderSkyNotes(current);
+      drawAll();
+    });
+    // The same readout by keyboard: the arrow keys step through the nodes.
+    canvas.addEventListener("keydown", (event) => {
+      const last = meta.nodes.count - 1;
+      const steps = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
+      let node;
+      if (event.key in steps) {
+        node = picked[kind] === null ? (steps[event.key] > 0 ? 0 : last) : clamp(picked[kind] + steps[event.key], 0, last);
+      } else if (event.key === "Home") node = 0;
+      else if (event.key === "End") node = last;
+      else if (event.key === "Escape") node = null;
+      else return;
+      event.preventDefault();
+      picked[kind] = node;
+      renderSkyNotes(current);
+      drawAll();
+    });
+    canvas.addEventListener("blur", () => {
+      if (picked[kind] === null) return;
       picked[kind] = null;
       renderSkyNotes(current);
       drawAll();

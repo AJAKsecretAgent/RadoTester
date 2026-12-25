@@ -41,9 +41,9 @@ Two front ends show the results. The explorer is a static web page that needs no
 | Criterion and weight | Where to look | What is there |
 |---|---|---|
 | Innovation and originality, 25 % | "What makes it original" | A test bench for the QA tests themselves, and a fault classifier for the machine QA of robotic radiosurgery. We found no published classifier of that kind and no open simulator of this kind; that is absence of evidence after targeted searches, not proof. |
-| Technical implementation, 25 % | "The solution", "How it works", "Results", "Built with" | Robot kinematics, stereo X-ray locating, a dose model, five QA tests, three studies with intervals on the counted results, more than 2,300 automated tests, strict type checking, and figures and explorer data that are regenerated from configuration files and a seed. |
+| Technical implementation, 25 % | "The solution", "How it works", "Results", "Built with" | Robot kinematics, stereo X-ray locating, a dose model, five QA tests, three studies with intervals on the counted results, 2,393 automated tests, strict type checking, and figures and explorer data that are regenerated from configuration files and a seed. |
 | Real-world impact, 20 % | "The problem", "Results", "Limitations", "What is next" | The guidance leaves open which fault each test can detect; this project gives a simulated answer and states it as hypotheses to check against real QA records. No claim is made about a real machine. |
-| AI integration and responsible use, 15 % | "AI implementation", "AI integration and responsible use" | Held-out evaluation with intervals and a fair baseline, abstention, a model card, a grounded and labelled assistant, and independent audits by AI agents that corrected results we had already written up. |
+| AI integration and responsible use, 15 % | "AI implementation", "AI integration and responsible use" | Held-out evaluation with intervals and a fair baseline, abstention, a model card, an assistant that explains the results on the page and is labelled as generated, a reviewer's note under each of its recorded answers, and independent audits by AI agents that corrected results we had already written up. |
 | User experience and presentation, 15 % | "Working demo: the explorer", the dashboard, the video | A web page that needs no install, a dashboard in everyday words with technical terms in tooltips, and results stated with their limits. |
 
 ## The problem
@@ -90,19 +90,22 @@ Parallel runs are seeded, and worker processes are started the same way on every
 
 ## Working demo: the explorer
 
-The explorer is a static web page in `docs/explorer/` that needs no install. A judge picks one of the 17 faults and a size and sees:
+The explorer is a static web page in `docs/explorer/` that needs no install. It has five views.
 
-- the two dose films against the plan;
-- the five QA tests, each with its reading and its limit;
-- a map of the 140-position node survey that the classifier reads;
-- the classifier's answer, with a verdict that compares it with the injected fault;
-- for six scenarios, an explanation recorded from the assistant and labelled as a recording.
+- **Break the machine.** A judge picks one of the 17 faults under "Or break one part yourself" and sets "Size of the fault" in ten steps, or picks "No fault", or picks one of the "Six machines to start with": "Nothing is broken", "A fault that is caught", "Only the annual test notices", "The classifier names the other fault of a pair", "The classifier gives no answer" and "A blur without a shift". The view then shows:
+  - the planned and the delivered dose on two films, with the 0.95 mm tolerance drawn to scale;
+  - the five routine tests, each with its reading, its limit, pass or fail, and how often it fails over many simulated machines with this fault at this size;
+  - the node survey that the classifier reads, as two maps of the 140 beam positions (radiation beam and alignment laser) and the four stereo gaps;
+  - the classifier's answer, with a verdict that compares it with the injected fault ("Right", "Right pair", "Wrong" or "No answer");
+  - for the six prepared machines, an explanation recorded from the assistant and labelled as a recording, with the model and the date.
+- **What the tests catch.** The fault-by-test coverage matrix. Selecting a cell gives its detection curve with intervals, the 95 % level and the time to detection.
+- **The classifier.** The held-out accuracy with intervals, the baselines, the confusion matrix, the three confused pairs, accuracy against the number of beam positions, calibration, and what declining to answer costs on fault-free machines.
+- **Error budget.** What each error source contributes, the end-to-end result of a machine in working order against the tolerance and against published measurements, and a systematic error against a random one.
+- **Trust and limits.** How the results were checked, what they cannot tell, how the project uses AI, and where to read more.
 
-Further views show the fault-by-test coverage matrix with its detection curves, the classifier's evaluation, the error budget, and the limits of the project.
+Every case in the first view is the same example machine with one fault at one size, so it shows single cases; the view "What the tests catch" says how often a result occurs over many machines. The classifier answers in the explorer come from the full model that the model card evaluates, while the dashboard trains a smaller one, so the two can answer differently for the same machine.
 
-Every scenario in the explorer is the same example machine with one fault at one size, so it shows single cases; the coverage view says how often a result occurs over many machines. The classifier answers in the explorer come from the full model that the model card evaluates, while the dashboard trains a smaller one, so the two can answer differently for the same machine.
-
-The page computes nothing itself. Its data is written by one deterministic command, `make explorer-data`, from the configuration files and a seed, and `make explorer` serves the page on this computer. For the judges it is hosted as a shared page:
+The page adds no result of its own: it formats and draws what its data files hold. That data is written by one deterministic command, `make explorer-data`, from the configuration files and a seed, and `make explorer` serves the page on this computer at http://127.0.0.1:8765/. Where a hosted copy has been shared for the judges, its address is on the next line and in the demo-link field of the form.
 
 <!-- EXPLORER_LINK -->
 
@@ -122,11 +125,11 @@ The page computes nothing itself. Its data is written by one deterministic comma
 **The assistant (optional).** A language model (Anthropic's Claude, through the official Python SDK, the service's own client library, model id `claude-opus-5-5`, streaming) explains the page to a reader who is not a physicist. It is off unless the user supplies an API key, and the simulator, the studies and the classifier do not depend on it.
 
 - *What is sent.* Each question sends one request to the Anthropic API, which the SDK repeats up to twice after a temporary failure. The request holds the assistant's fixed instructions, the results on the page as one JSON document, a structured text (simulated numbers, pass or fail flags, labels, tolerances, the slider settings, the injected fault, the seed, and the classifier's diagnosis when one has been run), the question, and the earlier questions and answers of the same conversation. Whatever is typed into the question box is sent as typed. The SDK adds its own headers: its version, the Python version, the operating system family and the processor architecture. No file path, user name or host name is sent, and the simulator holds no patient data.
-- *What it is told.* The instructions tell it to treat the results as data, to use no other numbers, to give no clinical or treatment advice, and not to override the classifier. Its output is captioned on the page as generated by a language model, possibly wrong, and not clinical advice.
+- *What it is told.* The instructions tell it to treat the results as data, to use no other numbers, to give no clinical or treatment advice, not to override the classifier, and never to say that the classifier reads the test results, because it reads the node survey. Its output is captioned on the page as generated by a language model, possibly wrong, and not clinical advice.
 - *The key.* The key is read from an environment variable or from a git-ignored file. It is handed to the SDK client, which sends it in the `authorization` header of each request; the code puts it in no prompt, on no page and in no file.
 - *How it fails.* Every failure of the assistant ends as one plain sentence in its panel, never as a traceback (a page of program error text). A rejected key, a rate limit, a timeout and a lost connection each have their own sentence. One answer is limited to 8000 tokens (the units in which the service counts text), which includes the model's reasoning before the answer; an answer that reaches the limit ends with a note saying so. This covers the assistant panel only: an error elsewhere on the page still shows the dashboard framework's own error box.
 - *Where it runs.* `make app` serves the dashboard to this computer only (`localhost`). The page has no login, which is why it is not served to the network: with a key present, anyone who can open the page can ask the assistant on the owner's key. The dashboard framework's usage statistics are switched off.
-- *What was tested.* The assistant has been run against the real service. One request, made on 25 December 2026 through the project's own code, returned a complete answer of 1,743 characters in about 12 seconds (first text after about 6 seconds); we read it and found it accurate and in plain language. That request used a results document written by hand for the check. Further answers were then recorded for six explorer scenarios, each from the results of that scenario. This shows that the assistant works. It is not an evaluation: how well its instructions hold over many real answers was not measured. The hand-over of a declined request to the service's substitute model was tested with scripted events only.
+- *What was tested.* The assistant has been run against the real service 13 times, all on 25 December 2026 through the project's own code. The first was a test request on a results document written by hand for the check: it returned a complete answer of 1,743 characters in about 12 seconds (first text after about 6 seconds), which we read and found accurate and in plain language. The other twelve were two rounds of six recorded explanations for the explorer's prepared machines, each from the results of that machine. The first round was discarded, for the reason given under "AI integration and responsible use". The explorer shows the second round, recorded with model `claude-opus-5-5` at the 8000-token limit; none of its six answers was cut short, declined or taken over by a substitute model. This shows that the assistant works. It is not an evaluation: how well its instructions hold over many real answers was not measured. The hand-over of a declined request to the service's substitute model was tested with scripted events only.
 
 ## AI integration and responsible use
 
@@ -137,8 +140,8 @@ The page computes nothing itself. Its data is written by one deterministic comma
 - **It says when it does not know.** The classifier abstains below its threshold and reports a pair when it names a fault that it often confuses with another. The dashboard says which case applies: for the two equivalent pairs it says that a node survey cannot tell the two faults apart, and for the single-camera pair it says that this is a weakness of the classifier and not a limit of the survey. It also flags settings outside the range the classifier was trained on.
 - **A model card.** `docs/model_card.md` gives the data, the protocol, per-class results, calibration, the smaller model of the dashboard, the known limits and what the report command does and does not regenerate.
 - **Unflattering numbers are reported.** When the classifier says "no fault", it is wrong in about one case in five (80.9 % of those answers are right; 75.0 % for the dashboard's smaller model, which also leaves about two thirds of fault-free surveys unanswered). Its stated probabilities between 50 % and 90 % are 5.5 to 13.4 points too high. It was trained on single faults from a fixed catalogue; a fault outside the catalogue would be given the name of a known one.
-- **The assistant is fenced in, and what it is sent is stated.** It is optional and off without a key. "AI implementation" lists exactly what a request holds. It is told to refuse clinical questions, and its text is labelled as generated.
-- **Recorded answers are labelled as recorded.** The explorer does not call the language model. The explanations it shows for six scenarios were recorded once through the project's own code, and the page labels each as a recorded answer of a language model, with the model and the date.
+- **The assistant is optional and labelled, and what it is sent is stated.** It is optional and off without a key. "AI implementation" lists exactly what a request holds. It is told to refuse clinical questions, and its text is labelled as generated.
+- **Recorded answers are labelled as recorded, and a first round was discarded.** The explorer does not call the language model. The explanations it shows for the six prepared machines were recorded through the project's own code, and the page labels each as a recorded answer of a language model, with the model and the date. They are the second round. In the first round, most of the six answers said that the classifier reads the test results. It reads the node survey. The project's own instructions to the assistant had described the classifier as matching a fault to the test results. That wording was corrected, a sentence saying what the classifier reads and a sentence on confused pairs were added, the first round was discarded, and all six were recorded again. Each of the six answers shown says that the classifier reads the node survey. A reviewer (an AI agent, not a person) then compared every number and statement of the six answers with the documents the model was given. The numbers agree; four answers contain a statement that is wrong or goes beyond its document, five statements in all. The recordings are left as recorded, and the page shows a reviewer's note under each answer.
 - **Published guidance sets a higher bar than this project meets.** An AAPM task group report on computer-aided diagnosis in medical imaging states that most published machine-learning models for clinical decision support are not ready for clinical deployment and need rigorous validation first [15]; a commentary calls for acceptance testing, continuous monitoring and user training for AI tools [16]; ESTRO and AAPM have a joint guideline on developing, validating and reporting AI models in radiation therapy [17]. This classifier has had no acceptance test and no external validation.
 
 ## What makes it original
@@ -158,7 +161,7 @@ All results are findings of this model. None is a statement about a real machine
 
 **The machine in working order**
 
-- **Nominal accuracy.** With every error source at its assumed everyday size, 4000 simulated end-to-end tests give a mean offset of 0.19 mm and a 95th percentile of 0.36 mm; none exceeds the 0.95 mm tolerance. This is below published results, which the 2011 report puts at 0.3 to 0.7 mm for a well-calibrated system [1]. Each error size was anchored to a published component figure and nothing was tuned to the total, so the gap is itself a finding: the model leaves out real contributors such as the set-up of film and test object, the resolution of the planning images, the dose calculation and mechanical play.
+- **Nominal accuracy.** With every error source at its assumed everyday size, 4000 simulated end-to-end tests give a mean offset of 0.19 mm and a 95th percentile of 0.36 mm; none exceeds the 0.95 mm tolerance. This is below published results, which the 2011 report puts at 0.3 to 0.7 mm for a well-calibrated system [1]. Each error size was anchored to a published component figure and nothing was tuned to the total, so the gap is itself a finding. The likely reason, which was not tested, is that the model leaves out real contributors such as the set-up of film and test object, the resolution of the planning images, the dose calculation and mechanical play.
 - **Error budget.** Taken alone, the largest contributors to the end-to-end offset are the mounting of the radiation source (0.118 mm root mean square, RMS), camera position (0.098 mm), joint angle sensors (0.094 mm) and camera tilt (0.094 mm). All sources together give 0.217 mm RMS. Each of these numbers is taken over 500 simulated deliveries; the tolerance of the test is 0.95 mm.
 - **Shift against blur.** At equal size (2 mm), an error repeated on every beam moves the dose centre by 2.02 mm and leaves the edge width nearly unchanged (2.79 mm against 2.77 mm planned). An error that changes from beam to beam moves the centre by 0.09 mm and widens the edge to 3.11 mm. This reproduces, in the model, the published rule that systematic errors shift the dose and random errors blur it [18].
 
@@ -201,8 +204,8 @@ All results are findings of this model. None is a statement about a real machine
 - The dose in the occurrences that pass all five tests is known from few trials (between 4 and 92 of 100, depending on the fault). The values are those of one run and an independent check, not bounds. Cells with an asterisk in the matrix are not decided by the trials that were run.
 - The node survey that feeds the classifier is a hypothetical measurement, not a routine QA test.
 - The classifier knows 17 single faults and nothing else, and has seen simulated data only. No baseline stronger than the logistic regression was run. The smaller model in the dashboard leaves about two thirds of fault-free machines unanswered.
-- The assistant was run against the real service for one check and for the explorer's recorded answers. That is a small number of answers: how well its instructions hold over many real answers was not evaluated.
-- Everything reported here was run on one macOS laptop with Python 3.12. The continuous-integration workflow (automatic checks by GitHub Actions on every push to this branch, on Linux with Python 3.11 and 3.12, with a 90-minute limit) had produced no result that we had seen when this text was written, so Linux and Python 3.11 count as untested.
+- The assistant was run against the real service 13 times: one test request and two rounds of six recorded answers, the first of which was discarded. That is a small number of answers: how well its instructions hold over many real answers was not evaluated.
+- Everything reported here was run on one macOS laptop. Local runs used Python 3.12. In a fresh clone on Python 3.11, where the lock file selects older NumPy and SciPy releases, the style check, the strict type check and all 2,393 tests also pass; the figures were not regenerated there. The continuous-integration workflow (automatic checks by GitHub Actions on every push to this branch, on Linux with Python 3.11 and 3.12, with a 90-minute limit) probably ran once after a push on 25 December; its result is not known to us, so Linux counts as untested.
 - The findings on what each test catches and misses are hypotheses. They need checking against real QA records.
 
 ## What is next
@@ -215,28 +218,43 @@ All results are findings of this model. None is a statement about a real machine
 
 ## Built with
 
-Python 3.11+, NumPy, SciPy, MuJoCo (3D scene and rendering), Matplotlib, Pillow, pydantic and PyYAML (typed configuration files), SALib (Sobol sensitivity analysis), scikit-learn (the classifier), Streamlit (the dashboard), a static web page (the explorer), the Anthropic Python SDK (the optional assistant). Development: uv, pytest, Hypothesis, Ruff, mypy in strict mode, GitHub Actions. More than 2,300 automated tests. MIT licence.
+Python 3.11+, NumPy, SciPy, MuJoCo (3D scene and rendering), Matplotlib, Pillow, pydantic and PyYAML (typed configuration files), SALib (Sobol sensitivity analysis), scikit-learn (the classifier), Streamlit (the dashboard), a static web page (the explorer), the Anthropic Python SDK (the optional assistant). Development: uv, pytest, Hypothesis, Ruff, mypy in strict mode, GitHub Actions. 2,393 automated tests. MIT licence.
 
 ## How to run it
 
-The explorer needs no install: open the link under "Working demo: the explorer". To run everything locally:
+The explorer needs no install where a hosted copy has been shared (see "Working demo: the explorer"). To run everything locally:
 
 ```bash
 git clone -b SlayHacks https://github.com/AJAKsecretAgent/RadoTester.git
 cd RadoTester
 uv sync             # install (needs uv: https://docs.astral.sh/uv/)
-make explorer       # serve the explorer page on this computer
+make explorer       # serve the explorer page on this computer, at http://127.0.0.1:8765/
 make app            # open the dashboard; the classifier trains once at start-up
-make figures        # regenerate every figure in docs/assets (about 10 minutes)
+make figures        # regenerate every figure in docs/assets (about 9 minutes)
 make explorer-data  # regenerate the explorer's data from the configs and a seed
-make test           # run the test suite (about 4 minutes)
+make test           # run the 2,393 tests (just under 4 minutes)
 ```
 
 The times are for an idle ten-core laptop. The assistant panel stays off unless the environment variable `ANTHROPIC_API_KEY` is set before `make app`, or a key is in the git-ignored file `token.txt` in the project folder. On Linux without a display, `make figures` needs `MUJOCO_GL=egl` for offscreen rendering, as set in `.github/workflows/ci.yml`.
 
+## Screenshots for the form
+
+All of these files are in the repository. The three screenshots of the explorer come first, because the explorer is the working demo. They show the first screen of a view at 1440 by 1100 pixels in the light theme.
+
+| File | What it shows |
+|---|---|
+| `docs/explorer/screens/explorer_break.png` | The view "Break the machine" with the prepared machine "A fault that is caught": the joint 1 angle sensor reads wrong by 1 mrad, the dose centre is 1.57 mm off plan (fail), 3 of 5 routine tests fail and the classifier is right. Below the summary are the planned and the delivered films and two loupes with the 0.95 mm tolerance |
+| `docs/explorer/screens/explorer_coverage.png` | The view "What the tests catch": the coverage matrix with the cell of "Arm warms up and grows" against the arm path check selected (21 K, undecided; 478 of 500 machines at that size; 365 days to detection) and its detection curve |
+| `docs/explorer/screens/explorer_classifier.png` | The view "The classifier": 83.3 % for the exact fault, 95.9 % for the fault or the other member of its pair, 71.5 % for the simple baseline, 37.4 % of fault-free machines left without an answer, and the bar chart against the baselines |
+| `docs/screenshots/dashboard_overview.png` | The dashboard as it opens: 0.22 mm, pass, five of five checks pass |
+| `docs/screenshots/dashboard_diagnosis.png` | The dashboard with the joint 1 angle sensor wrong by 1 mrad: 1.57 mm, fail, and the classifier right at 100 % |
+| `docs/screenshots/dashboard_indistinguishable.png` | The dashboard with the radiation source shifted by 1 mm: all five checks pass, and the classifier answers "tilted" with the badge "Right group" |
+| `docs/screenshots/dashboard_abstention.png` | The dashboard without a fault, at random draw number 1: the classifier gives no answer (82.0 % against the 91.3 % it needs; at the default draw number 0 the page reads 90.6 %) |
+| `docs/assets/hero.png`, `coverage_matrix.png`, `undetected_faults.png`, `diagnosis_confusion.png` | The 3D room, the two coverage figures and the confusion matrix of the classifier |
+
 ## Links
 
-- Working demo (the explorer, no install): the link under "Working demo: the explorer" above.
+- Working demo (the explorer, no install): the hosted copy named under "Working demo: the explorer", where one has been shared. Without one, the demo video shows the page and `make explorer` serves it locally.
 - Source code and documentation: https://github.com/AJAKsecretAgent/RadoTester/tree/SlayHacks
 - Model card of the classifier: https://github.com/AJAKsecretAgent/RadoTester/blob/SlayHacks/docs/model_card.md
 - Demo video: (paste the link after upload)

@@ -1,7 +1,7 @@
 // Start-up of the explorer: load the data files, build the five views and
 // switch between them by the name after the # of the address.
 
-import { el, onThemeChange, watchTheme } from "./util.js";
+import { el, exactShares, onThemeChange, watchTheme } from "./util.js";
 import { OPENING_SCENARIO, createBreakView } from "./view-break.js";
 import { createBudgetView } from "./view-budget.js";
 import { createClassifierView } from "./view-classifier.js";
@@ -67,6 +67,8 @@ async function start(restored) {
     const names = Object.keys(DATA_FILES);
     const values = await Promise.all(names.map((name) => loadJson(DATA_FILES[name])));
     loaded = Object.fromEntries(names.map((name, index) => [name, values[index]]));
+    // Shares and interval bounds are computed from their counts (util.js).
+    exactShares(loaded);
   } catch (error) {
     showFailure(error);
     return;

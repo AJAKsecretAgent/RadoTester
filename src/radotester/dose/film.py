@@ -6,6 +6,8 @@ ascending, so ``dose[i, j]`` is the dose at film coordinates
 ``(u, v) = (centres[j], centres[i])`` with ``centres = film.pixel_centres_mm``.
 """
 
+from typing import Final
+
 import numpy as np
 from scipy.ndimage import map_coordinates
 
@@ -21,7 +23,7 @@ HALF_LINE_STEPS = ((0, 1), (0, -1), (1, 0), (-1, 0))
 # pixel centres is read for the blur: cubic. Straight lines between pixels
 # flatten an edge that is two to three pixels wide, by an amount that depends
 # on where the half-lines start inside a pixel.
-PROFILE_SPLINE_ORDER = 3
+PROFILE_SPLINE_ORDER: Final = 3
 
 
 def film_points(film: FilmPlane) -> FloatArray:

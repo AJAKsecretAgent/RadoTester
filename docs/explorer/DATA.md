@@ -1,8 +1,9 @@
 # Data of the explorer page
 
 This folder holds a static page and, under `data/`, the numbers it shows.
-The page computes nothing: every number is computed by the package, from the
-files in `configs/` and the seeds they hold, and written here as JSON.
+The page adds no result of its own: every number is computed by the package,
+from the files in `configs/` and the seeds they hold, and written here as JSON.
+The page only turns the stored counts into percentages and interval bounds.
 
 This is a research and teaching simulation of a generic robotic radiosurgery
 machine. It is not clinical software, and no number here is a measurement of
@@ -410,7 +411,9 @@ The page should show an entry only when `answer` is not `null`, and should
 say that the text is a recorded answer of a language model about this
 scenario, with its model and date.
 
-The answers are recorded once, by hand:
+The answers are recorded by hand and never by the export. The file in this
+folder holds the second recording; the first one was discarded (see
+`README.md` in this folder):
 
 ```
 uv run python scripts/record_assistant_answers.py --dry-run

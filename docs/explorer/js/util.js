@@ -81,6 +81,83 @@ export function count(value) {
   return value.toLocaleString("en-US");
 }
 
+// ---------------------------------------------------------------- shares from counts
+
+// The data files hold shares and interval bounds to four decimals. A
+// percentage printed from such a value can be 0.1 point away from the same
+// percentage computed from its counts, so the page computes every share and
+// every interval bound from the counts, with the formula of the package.
+
+// The level of the intervals in the data files, and the two-sided point of
+// the normal distribution for it, as scipy's norm.ppf(0.975) gives it.
+const INTERVAL_LEVEL = 0.95;
+const Z_95 = 1.959963984540054;
+
+/**
+ * The Wilson score interval of `successes` among `total` trials at the
+ * 95 % level, as [low, high]. Same formula as wilson_interval in
+ * src/radotester/diagnose/evaluate.py.
+ */
+export function wilson(successes, total) {
+  const share = successes / total;
+  const spread = 1 + Z_95 ** 2 / total;
+  const centre = (share + Z_95 ** 2 / (2 * total)) / spread;
+  const halfWidth = (Z_95 * Math.sqrt((share * (1 - share)) / total + (Z_95 / (2 * total)) ** 2)) / spread;
+  return [
+    successes === 0 ? 0 : Math.max(0, centre - halfWidth),
+    successes === total ? 1 : Math.min(1, centre + halfWidth),
+  ];
+}
+
+function isProportion(node) {
+  return (
+    Number.isInteger(node.successes) && Number.isInteger(node.total) && "value" in node && "low" in node && "high" in node
+  );
+}
+
+function exactProportions(node) {
+  if (Array.isArray(node)) {
+    node.forEach(exactProportions);
+  } else if (node !== null && typeof node === "object") {
+    if (!isProportion(node)) {
+      Object.values(node).forEach(exactProportions);
+    } else if (node.total > 0) {
+      node.value = node.successes / node.total;
+      [node.low, node.high] = wilson(node.successes, node.total);
+    }
+  }
+}
+
+/**
+ * Replace every share and interval bound of the loaded data that has its
+ * counts beside it by the value computed from those counts: the counted
+ * proportions of classifier.json and meta.json, and the detection shares
+ * and false-alarm bounds of coverage.json. The counts are not changed.
+ */
+export function exactShares(data) {
+  const { meta, classifier, coverage } = data;
+  if (classifier.confidence_level === INTERVAL_LEVEL) {
+    exactProportions(classifier);
+    exactProportions(meta.classifier_model);
+  }
+  if (coverage.confidence_level === INTERVAL_LEVEL) {
+    const trials = coverage.trial_counts;
+    for (const fault of coverage.faults) {
+      fault.failed.forEach((row, step) => {
+        row.forEach((failed, column) => {
+          fault.probability[step][column] = failed / trials[column];
+          [fault.low[step][column], fault.high[step][column]] = wilson(failed, trials[column]);
+        });
+      });
+      fault.highest_probability = trials.map((_, column) => Math.max(...fault.probability.map((row) => row[column])));
+    }
+    coverage.false_alarm.count.forEach((alarms, column) => {
+      coverage.false_alarm.rate[column] = alarms / trials[column];
+      coverage.false_alarm.upper_bound[column] = wilson(alarms, trials[column])[1];
+    });
+  }
+}
+
 /** "k of n" for a counted share. */
 export function ofTotal(proportion) {
   return `${count(proportion.successes)} of ${count(proportion.total)}`;

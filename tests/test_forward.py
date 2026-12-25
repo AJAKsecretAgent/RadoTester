@@ -5,7 +5,8 @@ Denavit-Hartenberg convention alone and shares no code with the implementation
 under test. It places every link frame at the zero joint vector by chaining
 elementary motions, reads each joint's screw axis in the room frame from those
 frames, and moves the frames with the ordered product of the matrix
-exponentials of the joint twists. Lengths in mm, angles in rad.
+exponentials of the joint twists, each taken about a point of its joint axis.
+Lengths in mm, angles in rad.
 """
 
 from collections.abc import Callable
@@ -32,13 +33,15 @@ from radotester.transforms import FloatArray
 # dimensionless. Both sides run in float64 (relative round-off 2.2e-16) through
 # about ten chained 4x4 products, with lever arms of a few metres on the shipped
 # arm and up to about 25 m on the arbitrary arms drawn below, so honest
-# disagreement stays near 1e-11 mm and 1e-14. The largest seen over 5000 drawn
-# cases per comparison while writing these tests was 2.4e-11 mm and 1.4e-14.
-# The limits stand some 40 and 70 times clear of that. On the other side, a
-# convention mistake (order of the elementary motions, sign of a twist, an
-# angle or an offset) moved the tool by at least 190 mm in every case tried, a
-# link-length change of 1e-6 mm is already a thousand times the position limit,
-# and the inverse kinematics of this project converges to 1e-6 mm.
+# disagreement stays near 1e-11 mm and 1e-14. The largest seen was 4.9e-11 mm
+# and 1.8e-14, over 20000 cases each on the shipped arm, on perturbed arms and
+# on arbitrary arms drawn uniformly within the bounds below, with SciPy 1.17.1
+# and with SciPy 1.18.1 alike. The limits stand some 20 and 55 times clear of
+# that. On the other side, a convention mistake (order of the elementary
+# motions, sign of a twist, an angle or an offset) moved the tool by at least
+# 190 mm in every case tried, a link-length change of 1e-6 mm is already a
+# thousand times the position limit, and the inverse kinematics of this project
+# converges to 1e-6 mm.
 POSITION_TOLERANCE_MM = 1e-9
 ROTATION_TOLERANCE = 1e-12
 
@@ -123,6 +126,37 @@ def twist_matrix(axis: FloatArray, point_mm: FloatArray) -> FloatArray:
     return twist
 
 
+def twist_exponential(
+    axis: FloatArray, point_mm: FloatArray, angle_rad: float
+) -> FloatArray:
+    """Return the 4x4 motion of a turn by ``angle_rad`` about a line in the room frame.
+
+    This is the matrix exponential of ``twist_matrix(axis, point_mm) * angle_rad``.
+    It is taken about the given point: the line is shifted to pass through the
+    origin, the exponential is taken there, and the line is shifted back. Taken
+    directly, the twist of a line metres from the origin holds entries of
+    thousands of mm beside entries of size one, and SciPy 1.17.1 returns the
+    exponential of such a matrix less exactly: over 20000 arbitrary arms the
+    reference then disagreed with the implementation by up to 3.1e-9 mm, against
+    2.5e-11 mm with SciPy 1.18.1.
+
+    Parameters
+    ----------
+    axis
+        Unit direction of the line, shape (3,).
+    point_mm
+        Any point on the line in mm, shape (3,).
+    angle_rad
+        Angle of the turn in rad.
+    """
+    to_point = np.eye(4)
+    to_point[:3, 3] = point_mm
+    from_point = np.eye(4)
+    from_point[:3, 3] = -point_mm
+    turn_at_origin: FloatArray = expm(twist_matrix(axis, np.zeros(3)) * angle_rad)
+    return to_point @ turn_at_origin @ from_point
+
+
 def reference_link_poses(model: RobotModel, joints_rad: FloatArray) -> FloatArray:
     """Return ``T_room_link`` of links 1..6 for one joint vector, (6, 4, 4), mm.
 
@@ -134,8 +168,9 @@ def reference_link_poses(model: RobotModel, joints_rad: FloatArray) -> FloatArra
     for T_room_link_zero, angle_rad in zip(
         zero_link_poses(model), joints_rad, strict=True
     ):
-        twist = twist_matrix(T_room_link_zero[:3, 2], T_room_link_zero[:3, 3])
-        T_room_moved = T_room_moved @ expm(twist * angle_rad)
+        T_room_moved = T_room_moved @ twist_exponential(
+            T_room_link_zero[:3, 2], T_room_link_zero[:3, 3], angle_rad
+        )
         poses.append(T_room_moved @ T_room_link_zero)
     return np.array(poses)
 
@@ -236,14 +271,34 @@ def pose_from_axes(
 
 
 def assert_poses_close(actual: FloatArray, expected: FloatArray) -> None:
-    """Assert that two poses agree in rotation, position and bottom row."""
+    """Assert that two poses agree in rotation, position and bottom row.
+
+    The bottom rows are compared within the rotation tolerance and not for
+    equality, because the reference pose comes out of a matrix exponential,
+    whose bottom row is only as exact as the library returns it: exact in every
+    case seen with SciPy 1.17.1 and 1.18.1 as ``twist_exponential`` takes it,
+    off by up to 1.4e-12 with SciPy 1.17.1 when it was taken of the whole
+    twist. That the package's own bottom row is exactly (0, 0, 0, 1) is
+    asserted with ``assert_exact_bottom_rows``, for single and for batched
+    calls of all three functions.
+    """
     np.testing.assert_allclose(
         actual[..., :3, :3], expected[..., :3, :3], rtol=0.0, atol=ROTATION_TOLERANCE
     )
     np.testing.assert_allclose(
         actual[..., :3, 3], expected[..., :3, 3], rtol=0.0, atol=POSITION_TOLERANCE_MM
     )
-    np.testing.assert_array_equal(actual[..., 3, :], expected[..., 3, :])
+    np.testing.assert_allclose(
+        actual[..., 3, :], expected[..., 3, :], rtol=0.0, atol=ROTATION_TOLERANCE
+    )
+
+
+def assert_exact_bottom_rows(poses: FloatArray) -> None:
+    """Assert that the bottom row of every pose is exactly (0, 0, 0, 1)."""
+    bottom_rows = poses[..., 3, :]
+    np.testing.assert_array_equal(
+        bottom_rows, np.broadcast_to([0.0, 0.0, 0.0, 1.0], bottom_rows.shape)
+    )
 
 
 # --- Independent numeric check ----------------------------------------------------
@@ -419,6 +474,8 @@ def test_batched_call_equals_row_by_row_calls(
     assert steps.shape == (*BATCH_SHAPE, JOINT_COUNT, 4, 4)
     assert links.shape == (*BATCH_SHAPE, JOINT_COUNT, 4, 4)
     assert tools.shape == (*BATCH_SHAPE, 4, 4)
+    for poses in (steps, links, tools):
+        assert_exact_bottom_rows(poses)
     for index in np.ndindex(*BATCH_SHAPE):
         assert_poses_close(steps[index], joint_transforms(arm, joints_rad[index]))
         assert_poses_close(links[index], link_transforms(arm, joints_rad[index]))
@@ -445,9 +502,8 @@ def test_every_pose_is_a_proper_rigid_transform(
     np.testing.assert_allclose(
         np.linalg.det(rotations), 1.0, rtol=0.0, atol=ROTATION_TOLERANCE
     )
-    np.testing.assert_array_equal(
-        poses_room[:, 3, :], np.broadcast_to([0.0, 0.0, 0.0, 1.0], (len(poses_room), 4))
-    )
+    assert_exact_bottom_rows(poses_room)
+    assert_exact_bottom_rows(joint_transforms(model, joints_rad))
 
 
 @given(model=arbitrary_arms(), joints_rad=per_joint(np.pi))

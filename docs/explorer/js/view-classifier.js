@@ -442,7 +442,12 @@ export function createClassifierView(root, data, state, api) {
       el(
         "div",
         { class: "confusion-layout" },
-        el("div", { class: "matrix-scroll", tabindex: "0", role: "region", "aria-label": "Confusion matrix" }, confusionTable),
+        el(
+          "div",
+          { class: "confusion-block" },
+          el("p", { class: "fine scroll-hint" }, "The table is wider than a narrow screen and scrolls sideways."),
+          el("div", { class: "matrix-scroll", tabindex: "0", role: "region", "aria-label": "Confusion matrix" }, confusionTable),
+        ),
         el(
           "div",
           { class: "confusion-side" },
@@ -492,7 +497,7 @@ export function createClassifierView(root, data, state, api) {
           `, against ${pct(models.network.accuracy.value)} with all ${curve.node_counts[curve.node_counts.length - 1]}. `,
           "A negative result: letting the model rank the nodes is no better than spreading them evenly. Ranked minus even is between ",
           b(`${signed(Math.min(...rankedMinusEven), 1)} and ${signed(Math.max(...rankedMinusEven), 1)} points`),
-          ", inside the intervals of about 0.8 points either way.",
+          ", against intervals of about 0.8 points either way on each of the two numbers.",
         ),
         el(
           "ul",
@@ -555,9 +560,10 @@ export function createClassifierView(root, data, state, api) {
       "section",
       { class: "instrument", "aria-labelledby": "limits-heading" },
       el("h2", { id: "limits-heading" }, "Small faults, and other limits"),
+      el("p", { class: "fine scroll-hint" }, "The table is wider than a narrow screen and scrolls sideways."),
       el(
         "div",
-        { class: "matrix-scroll" },
+        { class: "matrix-scroll", tabindex: "0", role: "region", "aria-label": "Accuracy by size of the fault" },
         el(
           "table",
           { class: "plain-table" },

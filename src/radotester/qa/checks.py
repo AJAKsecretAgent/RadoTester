@@ -189,9 +189,8 @@ def ball_target_offset_mm(
         program.simulator.room, state, planned_target_pose(), noise
     )[list(program.ball_target_nodes)]
     across = np.swapaxes(T_target_source[:, :3, :2], 1, 2).reshape(-1, 3)
-    offset_mm: FloatArray = np.linalg.lstsq(
-        across, axis_miss_mm(T_target_source).ravel()
-    )[0]
+    solution = np.linalg.lstsq(across, axis_miss_mm(T_target_source).ravel())[0]
+    offset_mm: FloatArray = np.asarray(solution, dtype=np.float64)
     return offset_mm
 
 

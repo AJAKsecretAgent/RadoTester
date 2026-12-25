@@ -2,7 +2,7 @@
 
 Deadline: today, 5 PM US Eastern. The steps below take about two hours and a quarter in total. Aim to press "submit" by 4 PM, so that a failed upload or a rule question still leaves an hour.
 
-The last commit (`57e24dc`, "CI SlayHacks", 25 December, 01:37) is already on GitHub: this clone records its push at 01:37. Nothing has been committed or pushed since. Everything changed after that commit is in the working tree, and the assistant that prepared these files leaves committing, pushing, sharing a public link and submitting to you: everything in this list is yours to do. The pushed commit holds an earlier `README.md` and earlier `submission/` files with claims that were corrected later in the night, so the branch on GitHub shows the outdated text until the push of step 5.
+The branch on GitHub ends at commit `57e24dc` ("CI SlayHacks"), which you pushed on 25 December at 01:37. Everything done since then is on this Mac only. Local commit `1b53f75` ("Apply the audit fixes and add the judges' explorer", 04:07) holds the audit fixes, the explorer and the rewritten documents. The last edits came after it: small code and test edits that make the checks pass on Python 3.11, and the last changes of the explorer and of the documents. They are in one later local commit, or still uncommitted if the assistant did not get to it (`git log --oneline -5` and `git status --short` show which). None of this has been pushed. The assistant that prepared these files does not push, does not make anything public and does not submit: everything in this list is yours to do. Until the push of step 5, the branch on GitHub shows the older `README.md` and `submission/` files, with claims that were corrected later in the night.
 
 | # | Step | Time |
 |---|---|---|
@@ -10,19 +10,26 @@ The last commit (`57e24dc`, "CI SlayHacks", 25 December, 01:37) is already on Gi
 | 2 | Open the explorer locally and click through it | 10 min |
 | 3 | Choose how the judges reach the explorer, and paste the link | 10 min |
 | 4 | Run the checks if anything was edited | 10 min |
-| 5 | Commit, push the branch, and look at it on GitHub | 15 min |
+| 5 | Commit what is left, push the branch, and look at it on GitHub | 15 min |
 | 6 | Look at the Actions tab | 2 min |
 | 7 | Record and upload the video | 50 min |
 | 8 | Choose the screenshots | 5 min |
 | 9 | Paste the text into the form and submit | 20 min |
 | 10 | Two rule checks that only you can make | 10 min |
 
-Step 10 is last because nothing else depends on it, but it could change what you submit. Read the hackathon's rules while the tests of step 4 are running.
+Step 10 is last because nothing else depends on it, but it could change what you submit. Read the hackathon's rules while the tests of step 4 are running, or before step 7 if you skip step 4.
 
 ## 1. Read the hand-over note in the chat (5 min)
 
-- The last message of the assistant in the chat says what was done overnight, what was measured at the end (the number of tests, the run times, the Python 3.11 check) and what is still open. Where that note and this file disagree, the note is newer.
-- If the explorer page was published privately on your Claude account, the note also gives its address (step 3, option A).
+- The last message of the assistant in the chat says what was done overnight, what was measured at the end and what is still open. Where that note and this file disagree, the note is newer.
+- If the explorer was published as a private page on your Claude account, the note gives its address (step 3, option A).
+- The note gives the result of the run on Python 3.11. The sentence about it in `README.md` and `submission/devpost.md` was written after that run, and the placeholder `<!-- PY311 -->` that stood there is gone. Check with this command:
+
+```bash
+grep -n "PY311" README.md submission/devpost.md
+```
+
+- It should print nothing. If it prints lines, replace the sentence there with what the note says, or delete the sentence, and delete the marker.
 
 ## 2. Open the explorer locally and click through it (10 min)
 
@@ -33,28 +40,33 @@ make explorer
 ```
 
 - Open http://127.0.0.1:8765/ in a browser. The page is served to this computer only. Stop it with Ctrl-C when you are done.
-- Pick two or three faults and move the size. Check that the dose films, the five checks, the map of the node survey and the classifier's answer change, and that nothing on the page looks broken.
-- Open the other views: the coverage matrix with its detection curves, the classifier's evaluation, the error budget, the limits.
-- Open one of the six scenarios that has an explanation from the assistant, and check that it is labelled as a recorded answer. If no scenario shows an explanation, the answers were not recorded (`docs/explorer/data/assistant_answers.json` is then an empty list). In that case take the sentences about recorded answers out of `submission/devpost.md` ("Working demo: the explorer", "What was tested", the bullet "Recorded answers are labelled as recorded", the Limitations bullet on the assistant, and the words "and the recorded explanations in the explorer" in "Disclosure of AI assistance"), and leave out the last sentence of shot 9 in the video.
+- The page opens on its first view, "Break the machine", with the prepared machine "A fault that is caught" selected (joint 1 angle sensor wrong by 1 mrad; dose centre 1.57 mm off plan; 3 of 5 routine tests fail; classifier "Right").
+- Move the slider "Size of the fault", and pick two or three other faults under "Or break one part yourself". Check that the films under "Where the dose lands", the "Five routine tests", the two maps of the node survey and "The classifier's answer" change, and that nothing on the page looks broken.
+- Press each of the "Six machines to start with": "Nothing is broken", "A fault that is caught", "Only the annual test notices", "The classifier names the other fault of a pair", "The classifier gives no answer", "A blur without a shift". Scroll to "A language model explains this machine" and check that each of the six shows an explanation under the line "Recorded answer of the language model claude-opus-5-5, recorded on 2026-12-25". For any other machine the page says that no explanation was recorded.
+- Open the other four views by the links at the top: "What the tests catch" (the coverage matrix; select a cell to see its detection curve), "The classifier", "Error budget", "Trust and limits".
 - You will be asked about this page. It is the working demo of the submission.
 
 ## 3. Choose how the judges reach the explorer, and paste the link (10 min)
 
-Either option is enough. You do not need both.
+Option A or option B is enough. You do not need both. Option C is what remains if there is no time for either.
 
-**Option A: the page on your Claude account.** This option exists only if the hand-over note gives the address of a private page with the explorer on your Claude account. Open that page, open its share menu, and share it as a public link. Copy the link.
+**Option A: the page on your Claude account.** The assistant's last step was to publish the explorer as a private page on your Claude account; if that worked, the hand-over note in the chat gives its address. Only you can open a private page. To let the judges open it, open the page, open its Share menu and make a public link. Copy that link. If the note gives no address, the page was not published: use option B.
 
-**Option B: GitHub Pages.** After the push of step 5, on GitHub go to the repository's Settings, then Pages. Under "Build and deployment" choose "Deploy from a branch", branch `SlayHacks`, folder `/docs`, and save. The repository must be public. After a minute or two the explorer is served at the `/explorer/` path of the site, which for this repository has the form https://ajaksecretagent.github.io/RadoTester/explorer/ (the Pages settings page prints the address of the site once it is built; add `explorer/` to it). If the page opens without its data, add an empty file named `.nojekyll` to `docs/`, commit, push and try again.
+**Option B: GitHub Pages.** This works only if the repository is public. After the push of step 5, on GitHub go to the repository's Settings, then Pages. Under "Build and deployment" choose "Deploy from a branch", branch `SlayHacks`, folder `/docs`, and save. After a minute or two the explorer is served under `/explorer/` of the repository's Pages address, which for this repository has the form https://ajaksecretagent.github.io/RadoTester/explorer/ (the Pages settings page prints the address of the site once it is built; add `explorer/` to it). The file `docs/.nojekyll`, which tells GitHub to serve the files unchanged, is already in place.
 
-**Paste the link** in the two places where this line stands:
+**With either option, open the link in a private browser window**, where you are not logged in to anything, to confirm that it loads. Press one of the six machines and move the size slider. If the page works there, it works for a stranger. If it asks you to log in or shows an error, the judges would see the same: fix the sharing setting or use the other option.
+
+**Then paste the link** in three places:
 
 ```bash
 grep -n "EXPLORER_LINK" README.md submission/devpost.md
 ```
 
-- Replace the whole line `<!-- EXPLORER_LINK -->` with the link, in `README.md` and in `submission/devpost.md` (section "Working demo: the explorer"). The line is an HTML comment and shows nothing on GitHub, so a line that was not replaced leaves the judges without a link.
-- With option B the address is known before the push, so you can paste it now and confirm it after step 5.
-- **Before you submit, open the link in a private browser window**, where you are not logged in to anything. Pick a fault and move the size. If the page works there, it works for a stranger. If it asks you to log in or shows an error, the judges would see the same: fix the sharing setting or use the other option.
+- Replace the whole line `<!-- EXPLORER_LINK -->` with the link, in `README.md` (section "Try it without installing") and in `submission/devpost.md` (section "Working demo: the explorer"). The sentence before the line says that the address of a hosted copy is on the next line.
+- Put the same link into the demo-link field of the form (step 9).
+- With option B the address is known before the push, so you can paste it now and confirm it after step 5. With option A, commit and push the two files in step 5.
+
+**Option C: neither is done in time.** The form asks for a demo link or a demo video. The demo video of step 7 and the local commands in the README (`make explorer`, `make app`) then meet that requirement. Leave the two marker lines as they are: each is an HTML comment and shows nothing on GitHub, and the sentences before them promise no link. Do not paste the marker line into the form.
 
 ## 4. Run the checks if anything was edited (10 min)
 
@@ -65,34 +77,36 @@ export PATH="$HOME/.local/bin:$PATH"
 make lint && make typecheck && make test
 ```
 
-- `make test` takes about 4 minutes on an idle ten-core laptop and should report more than 2,300 tests passed. If the count has fallen below 2,300, change "More than 2,300 automated tests" in `submission/devpost.md` and the count in `README.md`.
+- The assistant's full runs on the quiet machine at about 04:00 on 25 December: `make lint` clean (137 files), `make typecheck` clean (80 source files), `make test` with 2,393 tests passed in 3 minutes 46 seconds. After the four code edits for Python 3.11, at about 04:30, the three commands were run again and passed (2,393 tests in 3 minutes 54 seconds), and `make figures` wrote the same 11 files byte for byte. A last run at about 05:05, after one more change to a test file, passed again (2,393 tests in 3 minutes 48 seconds).
+- `make test` therefore takes just under 4 minutes on an idle ten-core laptop and should report 2,393 tests passed. If the count differs, change "2,393" in `README.md` (the Quickstart and the paragraph under it) and in `submission/devpost.md` (the table of judging criteria, "Limitations", "Built with" and "How to run it"). The explorer's view "Trust and limits" also prints the count (`FINAL_RUN` in `docs/explorer/js/view-trust.js`).
 
-## 5. Commit, push the branch, and look at it on GitHub (15 min)
+## 5. Commit what is left, push the branch, and look at it on GitHub (15 min)
 
 ```bash
 cd ~/Downloads/RadoTester
-git status
-git diff --stat
+git log --oneline -5                 # 1b53f75 and anything above it is on this Mac only
+git status --short                   # files listed here are not committed yet
+git diff --stat origin/SlayHacks     # everything the push will publish
 ```
 
-- Look at what changed and what is new. New since the last commit: the explorer (`docs/explorer/`, `configs/explorer.yaml`, `scripts/export_explorer.py`, `scripts/record_assistant_answers.py`, `src/radotester/explorer.py`, their tests), the corrected coverage figures and model card, the retaken screenshots, and the rewritten `README.md` and `submission/` files.
-- Confirm that the private files are ignored. This command must print two lines, `token.txt` and the name of the PDF in the project folder, and `git status` must not list either of them, nor any other file you do not mean to publish:
+- Look at what the push will publish. New since the pushed commit: the explorer (`docs/explorer/`, `configs/explorer.yaml`, `scripts/export_explorer.py`, `scripts/record_assistant_answers.py`, `src/radotester/explorer.py`, their tests), the corrected coverage figures and model card, the retaken screenshots, the rewritten `README.md` and `submission/` files, and smaller code changes (among them the sentence added to the assistant's instructions and the four edits for Python 3.11).
+- Confirm that the private files are ignored. This command must print three lines, `token.txt`, `PROPOSAL.md` and the name of the PDF in the project folder, and `git status` must not list any of them, nor any other file you do not mean to publish:
 
 ```bash
-git check-ignore token.txt *.pdf
+git check-ignore token.txt PROPOSAL.md *.pdf
 ```
 
-- Then commit and push. The assistant leaves both to you.
+- If `git status --short` lists files (for example `README.md` and `submission/devpost.md` after you pasted the link in step 3, or last edits of the documents), commit them. Then push. The assistant leaves the push to you.
 
 ```bash
 git add -A
-git status            # last look: only files you mean to publish; no token.txt, no PDF
-git commit -m "Add the explorer, the audit corrections and the submission pack"
+git status            # last look: only files you mean to publish; no token.txt, no PROPOSAL.md, no PDF
+git commit -m "Add the explorer link and the final documents"    # only if files were listed
 git push origin SlayHacks
 ```
 
 - Open https://github.com/AJAKsecretAgent/RadoTester/tree/SlayHacks in a private browser window. If it does not open, the repository is private: on GitHub go to Settings, General, "Danger Zone", "Change repository visibility", and make it public.
-- Check that the README renders: the Mermaid diagram near the top is drawn as a diagram and not shown as code, the figures from `docs/assets/` and the two screenshots from `docs/screenshots/` are displayed, the explorer link works, and the link to `docs/model_card.md` opens.
+- Check that the README renders: the Mermaid diagram near the top is drawn as a diagram and not shown as code, the figures from `docs/assets/`, the explorer screenshot from `docs/explorer/screens/` and the two screenshots from `docs/screenshots/` are displayed, the explorer link works if you pasted one, and the link to `docs/model_card.md` opens.
 - A judge who opens the bare repository address sees the default branch. Either submit the `/tree/SlayHacks` link above, or make `SlayHacks` the default branch under Settings, Branches. Check which README a logged-out visitor sees first.
 - Optional, 10 minutes and about 1 GB of free disk space (check with `df -h ~` first; the disk of this Mac is nearly full): confirm that a stranger can install and test the project from the public repository, then delete the clone.
 
@@ -107,15 +121,16 @@ rm -rf "$CHECK"
 ## 6. Look at the Actions tab (2 min)
 
 - The workflow in `.github/workflows/ci.yml` now starts on a push to `SlayHacks`. It runs the linter, the type checker, the tests and `make figures` on Linux, once with Python 3.11 and once with Python 3.12, with a limit of 90 minutes.
-- The commit pushed at 01:37 already held this trigger, so that push probably started a first run; the assistant does not open GitHub and has not seen its result. Your push of step 5 starts another one. Every result quoted in the text was produced on this Mac; see the hand-over note for what the assistant could check for Python 3.11.
-- Do not wait for it. A red cross there on Linux or on Python 3.11 is a known open risk and does not block the submission. The "Limitations" section of `submission/devpost.md` already says that no result of the workflow had been seen and that Linux and Python 3.11 count as untested.
-- If the run of your own push has finished and is green when you fill in the form, you may change that sentence to say that the checks pass on Linux with both Python versions. If it failed or is still running, leave the sentence as it is. A result of the earlier run says nothing about the code you push in step 5.
+- The commit pushed at 01:37 already held this trigger, so that push probably started a first run; the assistant does not open GitHub and does not know its result. Your push of step 5 starts another one. Every result quoted in the text was produced on this Mac; see the hand-over note for the run on Python 3.11.
+- Expect a red cross on the Python 3.11 job of that first run. The pushed commit does not have the four code edits for Python 3.11, and without them part of the tests failed on Python 3.11 on this Mac. Your push of step 5 carries the edits.
+- Do not wait for it. A red cross there on Linux or on Python 3.11 is a known open risk and does not block the submission. The "Limitations" section of `submission/devpost.md` and the Quickstart of `README.md` already say that the workflow probably ran once, that its result is not known to us and that Linux counts as untested.
+- If the run of your own push has finished and is green when you fill in the form, you may change those sentences to say that the checks pass on Linux with both Python versions. If it failed or is still running, leave them as they are. A result of the earlier run says nothing about the code you push in step 5.
 
 ## 7. Record and upload the video (50 min)
 
-- **Two-minute check of the assistant first.** Run `make app`, wait for the page, and in the panel "Ask about these results" press "Explain these results" or ask one question. The key must be in place (the environment variable `ANTHROPIC_API_KEY`, or the git-ignored file `token.txt`). The assistant was run against the real service during the night and worked. If an error sentence appears now, record shot 8 with the fallback line given in the script. This sends the results on the page to Anthropic's API and uses your key. Never show `token.txt` or the key on screen.
+- **Two-minute check of the assistant first.** Run `make app`, wait for the page, and in the panel "Ask about these results" press "Explain these results" or ask one question. The key must be in place (the environment variable `ANTHROPIC_API_KEY`, or the git-ignored file `token.txt`). The assistant was run against the real service during the night (13 requests in all) and worked. If an error sentence appears now, record shot 8 with the fallback line given in the script. This sends the results on the page to Anthropic's API and uses your key. Never show `token.txt` or the key on screen.
 - Follow `submission/video_script.md`: the shot table, then the recording tips. Read the voice-over once aloud with a timer.
-- Start the app two minutes early and wait until the button "Run a node survey and diagnose" is visible, so that the classifier's start-up training is not on camera. Have the explorer open in a second tab for shot 9.
+- Start the app two minutes early and wait until the button "Run a node survey and diagnose" is visible, so that the classifier's start-up training is not on camera. Have the explorer open in a second tab for shot 9; it opens on the machine that the shot uses.
 - Rehearse once, press "Reset everything", then record.
 - Check the length: it must be between 2 and 4 minutes. The script runs to about 3 minutes 41 seconds, and to about 3 minutes 27 seconds without shot 3.
 - Watch the take once. Check that no key, no private file name and no unrelated browser tab is visible.
@@ -133,13 +148,13 @@ Four screenshots of the dashboard are in `docs/screenshots/`, each 1600 px wide,
 | `dashboard_indistinguishable.png` | Fault "Radiation source shifted on its mount" at 1 mm: all five checks pass, the classifier answers "tilted" at 53 % with the badge "Right group" and the blue note "A node survey cannot tell the answer apart from: Radiation source shifted on its mount. ... This is a limit of the survey and not of the classifier ...". |
 | `dashboard_abstention.png` | No fault, random draw number 1: the classifier's "Not confident enough to name a fault" box (82.0% against the 91.3% it needs) and the badge "No answer". |
 
-- If the folder `docs/explorer/screens/` exists, it holds screenshots of the explorer. Put one of them first: the explorer is the working demo.
+- Three screenshots of the explorer are in `docs/explorer/screens/`, each 1440 by 1100 px in the light theme: `explorer_break.png` (the view "Break the machine" with the machine "A fault that is caught"), `explorer_coverage.png` (the view "What the tests catch" with the cell of the warming arm against the arm path check selected) and `explorer_classifier.png` (the view "The classifier" with its four headline numbers). Put `explorer_break.png` first: the explorer is the working demo. The section "Screenshots for the form" of `submission/devpost.md` lists all of these files with a line each.
 - Add the figures from `docs/assets/` that tell the story fastest: `hero.png`, `coverage_matrix.png`, `undetected_faults.png`, `diagnosis_confusion.png`.
 - Optional, taken by hand: the assistant answering. None of the four dashboard screenshots shows it, because they were taken without a key. Run `make app` with your key set, choose the fault "Target finding becomes jittery", press "Run a node survey and diagnose", then "Explain these results". When the text has finished, capture the lower part of the page (on a Mac: Shift-Command-4, then drag over the panels "What is the likely cause?" and "Ask about these results"). Keep the grey caption that says the text is generated and may be wrong in the picture.
 
 ## 9. Paste the text into the form and submit (20 min)
 
-`submission/devpost.md` is long (about 8,600 words with its references). Paste section by section, and use the short versions where a field is tight.
+`submission/devpost.md` is long (about 9,500 words with its references). Paste section by section, and use the short versions where a field is tight.
 
 | Form item | Section of `devpost.md` |
 |---|---|
@@ -147,19 +162,20 @@ Four screenshots of the dashboard are in `docs/screenshots/`, each 1600 px wide,
 | Tagline or short description | "Tagline"; for a longer field, "One-paragraph version" or "Three bullet version" |
 | Overview | "Elevator pitch" and "Overview" |
 | Problem and solution | "The problem", "The solution", "How it works" |
-| Working demo link | The explorer link you pasted in step 3; "Working demo: the explorer" describes it |
+| Working demo link | The public explorer link of step 3; "Working demo: the explorer" describes the page. Without a link (step 3, option C), the demo video meets the form's "demo link or demo video" requirement |
 | Demo video | The video link from step 7 |
 | AI implementation, AI integration and responsible use | "AI implementation" and "AI integration and responsible use" |
 | What is original, results, challenges, limits, next steps | The sections of those names |
 | How the entry meets the judging criteria | "How this entry addresses the judging criteria" (innovation and originality 25 %, technical implementation 25 %, real-world impact 20 %, AI integration and responsible use 15 %, user experience and presentation 15 %) |
 | Built with | "Built with" |
-| Screenshots | Step 8 |
+| Screenshots | Step 8; "Screenshots for the form" |
 | Source repository with documentation and setup | https://github.com/AJAKsecretAgent/RadoTester/tree/SlayHacks ; "How to run it" |
 | AI tools disclosure | "Disclosure of AI assistance", placed where the rules ask (step 10) |
 
 - If a section cites references such as [1] or [5], paste the "References" list at the end of the same field, or remove the bracketed numbers.
 - Keep the sentence "It is a research and teaching simulation, not clinical software" somewhere near the top of the form.
 - Read what you paste. You will be asked about it. Change anything that does not sound like you, but do not change a number without its source (table below).
+- Do not paste an HTML comment into the form. `grep -n "<!--" submission/devpost.md` lists the lines that hold one (the explorer marker of step 3, as long as it has not been replaced).
 - Before submitting, open the preview and click every link, the explorer link first.
 - Submit, then check the confirmation page or e-mail.
 
@@ -189,7 +205,7 @@ git log --format="%ad %h %s" --date=iso -- docs/assets docs/model_card.md docs/e
 | Every other classifier number: the baselines 71.5 %, 13.8 % and 5.6 %; 91.7 %; the three pairs with 56.6 %, 63.4 %, 59.7 %, 59.2 %, 68.7 %, 47.6 %, 51.0 % and 76.0 %; the abstention shares; the dashboard's model with 81.7 %, 94.4 %, 83.6 %, 98.8 %, 64.6 % and 75.0 % | `docs/model_card.md` |
 | The error budget, the end-to-end histogram, shift against blur | `docs/assets/error_budget.png`, `e2e_histogram.png`, `systematic_vs_random.png` |
 | The dashboard numbers in the video script (0.22, 0.54, 0.74, 0.25, 3.02, 1.62, 96 %, 53 %, 90.6 % and 91.3 %) | The running app (step 7) |
-| The explorer's scenario numbers in the recording tips | `docs/explorer/data/scenarios.json` |
+| The explorer's numbers in shot 9 of the video script (1.57, 0.46, 0.73 and 1.01 mm; the tests that fail; the classifier's verdicts) | `docs/explorer/data/scenarios.json` |
 | What a request to the language model holds; the limit of 8000 tokens; the model id | `src/radotester/assistant.py` |
-| The live request of 25 December (first text after about 6 seconds, complete after about 12 seconds, 1,743 characters) | The hand-over note; the record is not in the repository |
-| "More than 2,300 automated tests", "about 4 minutes", "about 10 minutes" | The last line of `make test`; the hand-over note |
+| The 13 live requests of 25 December: one test request (first text after about 6 seconds, complete after about 12 seconds, 1,743 characters) and two rounds of six recorded explanations, the first of which was discarded | The hand-over note. The six answers of the second round are in `docs/explorer/data/assistant_answers.json`; the test request and the discarded round are not in the repository |
+| "2,393 tests", "just under 4 minutes" (3 minutes 46 seconds), "about 9 minutes" (all 11 figures in 9 minutes 5 seconds) | The assistant's full runs on the quiet machine at about 04:00 on 25 December; the hand-over note. The last line of `make test` prints the count |

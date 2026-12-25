@@ -98,13 +98,20 @@ def rotation_z(angle_rad: float) -> FloatArray:
 
 def rotation_from_vector(rotation_vector_rad: FloatArray) -> FloatArray:
     """Return the rotation matrix for an axis-angle vector in rad, shape (..., 3)."""
-    matrix: FloatArray = Rotation.from_rotvec(rotation_vector_rad).as_matrix()
+    # A copy, because SciPy 1.17.1 refuses a read-only array here (1.18.1
+    # accepts one), and the arrays of the frozen dataclasses are read-only.
+    writable = np.array(rotation_vector_rad, dtype=float)
+    matrix: FloatArray = Rotation.from_rotvec(writable).as_matrix()
     return matrix
 
 
 def rotation_vector(rotation: FloatArray) -> FloatArray:
     """Return the axis-angle vector in rad of a rotation matrix, shape (..., 3, 3)."""
-    vector: FloatArray = Rotation.from_matrix(rotation).as_rotvec()
+    # A copy as in rotation_from_vector, as a precaution only: SciPy 1.17.1 and
+    # 1.18.1 both accept a read-only array here.
+    vector: FloatArray = Rotation.from_matrix(
+        np.array(rotation, dtype=float)
+    ).as_rotvec()
     return vector
 
 
