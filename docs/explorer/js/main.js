@@ -100,11 +100,21 @@ async function start(restored) {
     trust: createTrustView(sections.trust, data, state, api),
   };
 
+  // The four other views open from the side panel of the first and lead
+  // back to it.
+  for (const name of VIEWS.slice(1)) {
+    sections[name].prepend(el("p", { class: "back" }, el("a", { href: "#break" }, "Back to the machine")));
+  }
+
   const links = [...document.querySelectorAll("#views a")];
   function route() {
     const name = window.location.hash.replace("#", "");
     const view = VIEWS.includes(name) ? name : VIEWS[0];
-    for (const key of VIEWS) sections[key].hidden = key !== view;
+    document.body.dataset.view = view;
+    for (const key of VIEWS) {
+      sections[key].hidden = key !== view;
+      if (key !== view) views[key].hide?.();
+    }
     for (const anchor of links) {
       if (anchor.getAttribute("href") === `#${view}`) anchor.setAttribute("aria-current", "page");
       else anchor.removeAttribute("aria-current");

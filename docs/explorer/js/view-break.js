@@ -1,9 +1,12 @@
-// View 1, "Break the machine": pick a broken part and its size, and see
-// where the dose lands, which routine tests notice and what the classifier
-// answers for that precomputed machine.
+// View 1, "Break the machine": pick a broken part and its size, and watch
+// the machine deliver its plan on the stage. The verdict line says where the
+// dose lands, how many routine tests notice and what the classifier answers
+// for that precomputed machine. The dose films open in a dialog; the tests,
+// the classifier and the deep-dive material are in a side panel.
 
 import { LOUPE_HALF_MM, decodeFilm, drawFilm, drawLoupe } from "./film.js";
 import { drawSky, nodeDisc, pickNode, SKY_MISS_CAP_MM } from "./skymap.js";
+import { MISS_SCALE, createStage } from "./stage.js";
 import {
   FAULT_GROUPS,
   clamp,
@@ -32,6 +35,8 @@ const GAP_SPAN_MM = 5;
 export const OPENING_SCENARIO = "encoder_offset_joint_1-05";
 // The size a part is set to when it is picked from the list: mid-range.
 const OPENING_STEP = 5;
+// Time of the side panel's slide, in ms (the style sheet uses the same).
+const PANEL_MS = 180;
 
 // Short names of the prepared machines in the "Try" line, by scenario id.
 // The machine with nothing broken is the first option of the list of parts.
@@ -190,10 +195,23 @@ export function createBreakView(root, data, state, api) {
     { class: "controls" },
     el("div", { class: "field" }, el("label", { for: "part" }, "Broken part"), partSelect),
     el("div", { class: "field field-size" }, el("label", { for: "size" }, "Size"), sizeSlider, sizeValue),
-    el("p", { class: "try" }, el("span", {}, "Try:"), tryLinks),
+    el("p", { class: "try" }, el("span", {}, "Try"), tryLinks),
   );
 
   const verdict = el("p", { class: "verdict", "aria-live": "polite" });
+
+  // ------------------------------------------------------------ stage
+
+  const doseButton = el("button", { type: "button", class: "stage-button", "aria-haspopup": "dialog" }, "Inspect dose views");
+  const panelButton = el(
+    "button",
+    { type: "button", class: "stage-button", "aria-expanded": "false", "aria-controls": "details-panel" },
+    "Metrics & paper details",
+  );
+  const stageHost = el("div", { class: "stage" }, el("div", { class: "stage-buttons" }, doseButton, panelButton));
+  const stage = createStage(stageHost, meta, {
+    sizeText: (scenario) => magnitudeText(scenario.magnitude, faultByKey.get(scenario.fault).unit),
+  });
 
   // ------------------------------------------------------------ dose
 
@@ -217,30 +235,38 @@ export function createBreakView(root, data, state, api) {
   const filmProblem = el("p", { class: "problem", role: "alert" });
   filmProblem.hidden = true;
 
+  const doseClose = el("button", { type: "button", class: "close-button" }, "Close");
   const dosePanel = el(
-    "section",
-    { class: "col", "aria-labelledby": "dose-heading" },
-    el("h2", { id: "dose-heading" }, "Dose"),
+    "dialog",
+    { class: "dose-dialog", "aria-labelledby": "dose-heading" },
+    el("div", { class: "panel-head" }, el("h2", { id: "dose-heading" }, "Dose views"), doseClose),
     el("p", { class: "caption" }, "Solid outline: delivered. Dashed: planned. The circles magnify the centre against the limit."),
     el("div", { class: "films" }, filmFigures),
     filmProblem,
     doseLines,
+  );
+
+  const howToRead = el(
+    "details",
+    {},
+    el("summary", {}, "How to read this"),
     el(
-      "details",
+      "p",
       {},
-      el("summary", {}, "How to read this"),
-      el("p", {}, "A test object with two films inside receives the whole plan. A stronger tone means more dose."),
-      el("p", {}, `End view: ${FILM_NAMES.axial.long}. Side view: ${FILM_NAMES.sagittal.long}.`),
-      el("p", {}, `Each outline joins the points with ${pct(outlineLevel, 0)} of the largest dose on its film. The cross is the planned dose centre.`),
-      el(
-        "p",
-        {},
-        `Each circle magnifies ${LOUPE_HALF_MM} mm around that centre. Its dashed ring is the ${mm(tolerance)} limit, to scale.`,
-      ),
-      el("p", {}, "The test compares the distance in three dimensions, combined from both films."),
-      el("p", {}, `The edge width is measured between ${pct(blurLevels[0], 0)} and ${pct(blurLevels[1], 0)} of the largest dose.`),
-      el("p", {}, "Every machine here is one simulated example machine with its everyday errors. Only the broken part and its size change."),
+      `The stage: the arm carries the radiation source through the ${meta.nodes.count} planned beam positions. Dashed: the planned beam, aimed at the target centre. Solid: the beam as the simulated survey of this machine delivered it, its miss drawn ${MISS_SCALE} times larger. The circle at the side collects where each beam passed the target, seen along the beam. The room, the arm's pose and the order of the positions are schematic.`,
     ),
+    el("h4", {}, "Dose views"),
+    el("p", {}, "A test object with two films inside receives the whole plan. A stronger tone means more dose."),
+    el("p", {}, `End view: ${FILM_NAMES.axial.long}. Side view: ${FILM_NAMES.sagittal.long}.`),
+    el("p", {}, `Each outline joins the points with ${pct(outlineLevel, 0)} of the largest dose on its film. The cross is the planned dose centre.`),
+    el(
+      "p",
+      {},
+      `Each circle magnifies ${LOUPE_HALF_MM} mm around that centre. Its dashed ring is the ${mm(tolerance)} limit, to scale.`,
+    ),
+    el("p", {}, "The test compares the distance in three dimensions, combined from both films."),
+    el("p", {}, `The edge width is measured between ${pct(blurLevels[0], 0)} and ${pct(blurLevels[1], 0)} of the largest dose.`),
+    el("p", {}, "Every machine here is one simulated example machine with its everyday errors. Only the broken part and its size change."),
   );
 
   // ------------------------------------------------------------ tests
@@ -249,7 +275,7 @@ export function createBreakView(root, data, state, api) {
   const testNotes = el("dl", { class: "notes" });
   const testsPanel = el(
     "section",
-    { class: "col", "aria-labelledby": "tests-heading" },
+    { class: "panel-section", "aria-labelledby": "tests-heading" },
     el("h2", { id: "tests-heading" }, "Tests"),
     el("p", { class: "caption" }, "The five routine tests, read on this one example machine."),
     testRows,
@@ -262,7 +288,7 @@ export function createBreakView(root, data, state, api) {
   const answerBody = el("div", { class: "answer" });
   const answerPanel = el(
     "section",
-    { class: "col", "aria-labelledby": "answer-heading" },
+    { class: "panel-section", "aria-labelledby": "answer-heading" },
     el("h2", { id: "answer-heading" }, "Classifier"),
     el("p", { class: "caption" }, "It reads a simulated survey of every beam position, not the tests."),
     answerBody,
@@ -295,7 +321,7 @@ export function createBreakView(root, data, state, api) {
 
   const surveyPanel = el(
     "details",
-    { class: "below" },
+    {},
     el("summary", {}, "What the classifier measured"),
     el(
       "div",
@@ -331,19 +357,83 @@ export function createBreakView(root, data, state, api) {
   const assistantBody = el("div", { class: "explanation" });
   const assistantPanel = el(
     "details",
-    { class: "below" },
+    {},
     el("summary", {}, "A language model's recorded explanation of this machine"),
     assistantBody,
   );
 
-  root.append(
-    el("h1", { class: "visually-hidden" }, "Break the machine"),
-    controls,
-    verdict,
-    el("div", { class: "columns" }, dosePanel, testsPanel, answerPanel),
-    surveyPanel,
-    assistantPanel,
+  // ------------------------------------------------------------ side panel
+
+  const panelClose = el("button", { type: "button", class: "close-button" }, "Close");
+  const deepLinks = el(
+    "nav",
+    { id: "views", class: "deep-links", "aria-label": "Views" },
+    el("a", { href: "#coverage" }, "What the tests catch"),
+    el("a", { href: "#classifier" }, "The classifier"),
+    el("a", { href: "#budget" }, "Error budget"),
+    el("a", { href: "#trust" }, "Trust and limits"),
+    el("a", { href: "https://github.com/AJAKsecretAgent/RadoTester/tree/SlayHacks" }, "Code and documentation"),
   );
+  const sidePanel = el(
+    "aside",
+    { class: "side-panel", id: "details-panel", "aria-labelledby": "details-heading", tabindex: "-1" },
+    el("div", { class: "panel-head" }, el("h2", { id: "details-heading" }, "Metrics & paper details"), panelClose),
+    testsPanel,
+    answerPanel,
+    el("section", { class: "panel-section panel-more", "aria-label": "More about this machine" }, surveyPanel, assistantPanel, howToRead),
+    el("section", { class: "panel-section", "aria-labelledby": "deep-heading" }, el("h2", { id: "deep-heading" }, "Deep dive"), deepLinks),
+  );
+  sidePanel.hidden = true;
+
+  root.append(el("h1", { class: "visually-hidden" }, "Break the machine"), controls, verdict, stageHost, dosePanel, sidePanel);
+
+  // ------------------------------------------------------------ opening and closing
+
+  doseButton.addEventListener("click", () => {
+    dosePanel.showModal();
+    doseClose.focus();
+    drawAll();
+  });
+  doseClose.addEventListener("click", () => dosePanel.close());
+  // A click on the backdrop, outside the dialog's box, closes it.
+  dosePanel.addEventListener("click", (event) => {
+    if (event.target !== dosePanel) return;
+    const box = dosePanel.getBoundingClientRect();
+    const inside =
+      event.clientX >= box.left && event.clientX <= box.right && event.clientY >= box.top && event.clientY <= box.bottom;
+    if (!inside) dosePanel.close();
+  });
+  dosePanel.addEventListener("close", () => doseButton.focus());
+
+  let panelTimer = 0;
+  function openPanel() {
+    clearTimeout(panelTimer);
+    sidePanel.hidden = false;
+    panelButton.setAttribute("aria-expanded", "true");
+    // The next frame, so that the slide-in runs from the closed position.
+    requestAnimationFrame(() => {
+      sidePanel.classList.add("is-open");
+      drawAll();
+    });
+    panelClose.focus({ preventScroll: true });
+  }
+  function closePanel(returnFocus = true) {
+    if (sidePanel.hidden) return;
+    sidePanel.classList.remove("is-open");
+    panelButton.setAttribute("aria-expanded", "false");
+    panelTimer = setTimeout(() => {
+      sidePanel.hidden = true;
+    }, reducedMotion() ? 0 : PANEL_MS);
+    if (returnFocus) panelButton.focus({ preventScroll: true });
+  }
+  panelButton.addEventListener("click", () => (sidePanel.hidden ? openPanel() : closePanel()));
+  panelClose.addEventListener("click", () => closePanel());
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !sidePanel.hidden && !dosePanel.open && !root.hidden) {
+      if (event.target.closest?.(".sky")) return;
+      closePanel();
+    }
+  });
 
   // ------------------------------------------------------------ drawing
 
@@ -528,8 +618,20 @@ export function createBreakView(root, data, state, api) {
     return [dose, tests, classifier];
   }
 
+  /** The verdict line: the dose with its limit, the tests and the classifier, in short. */
   function renderVerdict(scenario) {
-    verdict.replaceChildren(mark(scenario.end_to_end.passed ? "pass" : "fail"), " ", verdictSentences(scenario).join(" "));
+    const e2e = scenario.end_to_end;
+    const [doseSentence, tests, classifier] = verdictSentences(scenario);
+    const badge = mark(e2e.passed ? "pass" : "fail");
+    badge.classList.add("badge");
+    const dose = e2e.readable
+      ? [el("b", {}, mm(e2e.total_mm)), " off plan ", el("span", { class: "quiet" }, `(limit ${mm(e2e.tolerance_mm)})`)]
+      : [doseSentence.replace(/\.$/, "")];
+    verdict.replaceChildren(
+      el("span", { class: "verdict-part" }, badge, " ", dose),
+      el("span", { class: "verdict-part" }, tests.replace(/\.$/, "")),
+      el("span", { class: "verdict-part" }, classifier.replace(/^The c/, "C").replace(/\.$/, "")),
+    );
   }
 
   function renderDose(scenario) {
@@ -800,6 +902,7 @@ export function createBreakView(root, data, state, api) {
     renderSkyNotes(scenario);
     renderAnswer(scenario);
     renderAssistant(scenario);
+    stage.setScenario(scenario, scenario.fault ? faultByKey.get(scenario.fault) : null, surveyOf(scenario, "beam"));
     showCanvases(scenario);
     api.changed();
   }
@@ -846,8 +949,23 @@ export function createBreakView(root, data, state, api) {
   // the node maps becoming visible when their section is opened.
   onResize(dosePanel, drawAll);
   onResize(surveyPanel, drawAll);
-  onThemeChange(drawAll);
+  onThemeChange(() => {
+    stage.refresh();
+    drawAll();
+  });
   select(current.id);
 
-  return { select, show: drawAll };
+  return {
+    select,
+    show() {
+      stage.refresh();
+      stage.start();
+      drawAll();
+    },
+    hide() {
+      stage.stop();
+      if (dosePanel.open) dosePanel.close();
+      closePanel(false);
+    },
+  };
 }

@@ -38,7 +38,21 @@
   --cell-mid: #000000;
   --cell-strong: #ffffff;
 
+  /* The stage of the first view is dark in both themes, deliberately: the
+     one exception to the tokens above. Text on it keeps at least 4.5:1. */
+  --stage-bg: #0a0e16;
+  --stage-structure: #2b3547;
+  --stage-ghost: #8391ad;
+  --stage-ink: #eef1f6;
+  --stage-muted: #a3adc2;
+  --stage-accent: #4fd6ff;
+  --stage-warm: #ffa95e;
+  --stage-pass: #5fcf95;
+  --stage-fail: #ff8e80;
+
   --font: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+  /* Only for the numbers of the stage. */
+  --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
   --gutter: 32px;
   --gap: 40px;
 }
@@ -251,26 +265,13 @@ main,
   font-size: 13px;
 }
 
-#views {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 24px;
-}
-
-#views a {
-  padding: 2px 0;
-  color: var(--muted);
+.name a {
+  color: inherit;
   text-decoration: none;
 }
 
-#views a:hover {
-  color: var(--ink);
-}
-
-#views a[aria-current] {
-  color: var(--ink);
-  font-weight: 600;
-  box-shadow: 0 2px 0 var(--accent);
+.back {
+  font-size: 14px;
 }
 
 main {
@@ -650,15 +651,50 @@ cite {
 
 /* ------------------------------------------------------------ view 1: break the machine */
 
+/* The first view fills the window: controls, the verdict line, and the
+   stage taking the rest of the height. */
+body[data-view="break"] {
+  display: flex;
+  flex-direction: column;
+  min-height: 100svh;
+}
+
+body[data-view="break"] .top,
+body[data-view="break"] main {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+}
+
+body[data-view="break"] main {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  padding: 0;
+}
+
+body[data-view="break"] .foot {
+  display: none;
+}
+
 .view-break {
-  gap: 20px;
+  flex: 1 0 auto;
+  gap: 0;
+}
+
+.view-break > .controls,
+.view-break > .verdict {
+  padding-right: var(--gutter);
+  padding-left: var(--gutter);
 }
 
 .controls {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
-  gap: 12px 32px;
+  gap: 10px 32px;
+  padding-top: 14px;
+  padding-bottom: 14px;
 }
 
 .field {
@@ -677,8 +713,8 @@ cite {
 select {
   max-width: 100%;
   padding: 6px 10px;
-  border: 1px solid var(--muted);
-  border-radius: 6px;
+  border: 1px solid var(--ink);
+  border-radius: 4px;
   background: var(--surface);
   color: var(--ink);
   font: inherit;
@@ -713,35 +749,310 @@ input[type="range"] {
   color: var(--ink);
   font-weight: 600;
   text-decoration: none;
+  box-shadow: 0 2px 0 var(--ink);
 }
 
+/* The verdict line: three short parts between hairlines. */
 .verdict {
-  font-size: 24px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 0;
+  padding-top: 12px;
+  padding-bottom: 14px;
+  border-top: 1px solid var(--rule);
+  font-size: 19px;
   font-weight: 500;
   line-height: 1.35;
-  text-wrap: balance;
 }
 
-.verdict .mark {
-  margin-right: 0.2em;
+.verdict-part {
+  padding: 0 20px;
 }
 
-.columns {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 32px var(--gap);
-  align-items: start;
+.verdict-part:first-child {
+  padding-left: 0;
 }
 
-.col {
+.verdict-part + .verdict-part {
+  border-left: 1px solid var(--rule);
+}
+
+.verdict .quiet {
+  font-size: 15px;
+}
+
+/* The Pass or Fail of the dose: the one filled mark of the page. */
+.badge {
+  display: inline-block;
+  padding: 1px 12px 1px 10px;
+  border-radius: 999px;
+  font-size: 16px;
+  vertical-align: 2px;
+}
+
+.badge.mark-pass {
+  background: var(--pass);
+  color: var(--bg);
+}
+
+.badge.mark-fail {
+  background: var(--fail);
+  color: var(--bg);
+}
+
+/* The stage. Its tokens are dark in both themes. */
+.stage {
+  --ink: var(--stage-ink);
+  --muted: var(--stage-muted);
+  --accent: var(--stage-accent);
+  --pass: var(--stage-pass);
+  --fail: var(--stage-fail);
+  position: relative;
+  flex: 1 0 auto;
+  min-height: 440px;
+  overflow: clip;
+  background: var(--stage-bg);
+  color: var(--stage-ink);
+}
+
+.stage-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.stage-buttons {
+  position: absolute;
+  z-index: 1;
+  top: 18px;
+  right: var(--gutter);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.stage-button {
+  padding: 8px 14px;
+  border: 1px solid var(--stage-muted);
+  border-radius: 4px;
+  background: var(--stage-bg);
+  color: var(--stage-ink);
+  font: 500 14px/1.3 var(--font);
+  cursor: pointer;
+  transition: background-color 120ms, color 120ms, border-color 120ms;
+}
+
+.stage-button:hover {
+  border-color: var(--stage-ink);
+}
+
+.stage-button[aria-expanded="true"] {
+  border-color: var(--stage-ink);
+  background: var(--stage-ink);
+  color: var(--stage-bg);
+}
+
+.stage-note {
+  position: absolute;
+  bottom: 72px;
+  left: var(--gutter);
+  color: var(--stage-muted);
+  font-size: 12px;
+}
+
+/* The five tests along the foot of the stage. */
+.hud {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px 24px;
+  margin: 0;
+  padding: 16px var(--gutter) 20px;
+  border-top: 1px solid var(--stage-structure);
+  list-style: none;
+  font-size: 14px;
+}
+
+/* Before the sweep reaches a test, its mark is dimmed and its name quiet. */
+.hud-item {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  color: var(--stage-muted);
+}
+
+.hud-mark {
+  opacity: 0.7;
+  transition: opacity 160ms;
+}
+
+.hud-item.is-lit {
+  color: var(--stage-ink);
+}
+
+.hud-item.is-lit .hud-mark {
+  opacity: 1;
+}
+
+.hud-value {
+  color: var(--stage-muted);
+  font-family: var(--mono);
+  font-size: 13px;
+}
+
+/* A check pulse when the sweep reaches the positions a test uses. */
+.hud-item::after {
+  content: "";
+  position: absolute;
+  top: -6px;
+  right: -8px;
+  bottom: -6px;
+  left: -8px;
+  border: 1px solid var(--stage-accent);
+  border-radius: 4px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.hud-item.is-ping::after {
+  animation: ping 700ms ease-out;
+}
+
+.hud-item.is-running .hud-mark {
+  animation: tick 260ms steps(2) infinite;
+}
+
+@keyframes ping {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.08);
+  }
+}
+
+@keyframes tick {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+/* The dose dialog. */
+.dose-dialog {
+  width: min(880px, calc(100vw - 32px));
+  max-height: calc(100svh - 32px);
+  padding: 22px 26px 26px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.dose-dialog[open] {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  min-width: 0;
+  animation: rise 160ms ease-out;
 }
 
-.col > h2 + .caption {
-  margin-top: -10px;
+.dose-dialog::backdrop {
+  background: rgba(5, 8, 14, 0.62);
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.close-button {
+  padding: 5px 12px;
+  border: 1px solid var(--muted);
+  border-radius: 4px;
+  background: none;
+  color: var(--ink);
+  font: 500 14px/1.3 var(--font);
+  cursor: pointer;
+}
+
+.close-button:hover {
+  border-color: var(--ink);
+}
+
+/* The side panel, closed when the page opens. */
+.side-panel {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  width: min(480px, 100vw);
+  padding: 18px 24px 40px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-left: 1px solid var(--rule);
+  background: var(--bg);
+  transform: translateX(100%);
+  transition: transform 180ms ease-out;
+}
+
+.side-panel.is-open {
+  transform: none;
+}
+
+.side-panel:focus {
+  outline: none;
+}
+
+.panel-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 16px;
+  border-top: 1px solid var(--rule);
+}
+
+.panel-section > h2 + .caption {
+  margin-top: -6px;
+}
+
+.panel-more {
+  gap: 14px;
+}
+
+.side-panel .survey {
+  grid-template-columns: minmax(0, 1fr) !important;
+}
+
+.side-panel .survey-text {
+  grid-column: auto !important;
+}
+
+.deep-links {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 /* Dose. */
@@ -860,18 +1171,6 @@ input[type="range"] {
 
 .candidates li:first-child .candidate-bar span {
   background: var(--ink);
-}
-
-/* The two closed sections under the columns. */
-.below {
-  padding-top: 14px;
-  border-top: 1px solid var(--rule);
-  font-size: 15px;
-}
-
-.below > :not(summary) {
-  max-width: none;
-  margin-top: 16px;
 }
 
 .survey {
@@ -1223,12 +1522,6 @@ thead th {
   }
 }
 
-@media (min-width: 1000px) {
-  .columns {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-
 @media (min-width: 1200px) {
   .split {
     grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
@@ -1257,7 +1550,53 @@ thead th {
   }
 
   .verdict {
-    font-size: 20px;
+    font-size: 17px;
+  }
+
+  .verdict-part {
+    padding: 0;
+  }
+
+  .verdict-part + .verdict-part {
+    width: 100%;
+    border-left: 0;
+  }
+
+  /* The stage keeps a picture of its own height; the tests and buttons
+     follow under it. */
+  .stage {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .stage-canvas {
+    position: static;
+    height: max(300px, 80vw);
+  }
+
+  .stage-buttons,
+  .stage-note,
+  .hud {
+    position: static;
+  }
+
+  .stage-buttons {
+    order: 3;
+    justify-content: flex-start;
+    padding: 0 var(--gutter) 18px;
+  }
+
+  .stage-note {
+    padding: 0 var(--gutter) 6px;
+  }
+
+  .hud {
+    flex-direction: column;
+    gap: 6px;
+    padding: 12px var(--gutter);
+    border-top: 0;
   }
 
   .field,

@@ -108,6 +108,9 @@ classifier_model   which model answers the scenarios, with its held-out numbers
   at each node in the room frame. Every beam is aimed at the origin.
   `ball_target_nodes` are the indices of the two nodes of the ball-target
   test, `laser_coincidence_node` the index of the node of the laser test.
+  The stage of the first view moves the radiation source through these 140
+  positions; the order in which it visits them is its own, because the data
+  give no treatment order.
 - `classifier_model` holds `about`, `seed`, `class_count`, `set_sizes`
   (`train`, `validation`, `test`), `answer_threshold`, and the proportions
   `exact` (the class named is the injected one), `group` (the class named is
@@ -180,7 +183,8 @@ classifier    {top, group, group_probability, abstains, injected, verdict,
   alignment laser from a fixed point without imaging. Both include the
   measurement noise of the survey. `stereo_gap_mm` holds 4 values in mm, one
   per fiducial: the signed distance between its two X-ray lines of sight.
-  These 564 numbers are what the classifier reads.
+  These 564 numbers are what the classifier reads. The stage of the first
+  view draws each delivered beam with its `beam` miss, 50 times larger.
 - `classifier.top` holds the 3 most probable classes as
   `{key, probability}`, most probable first. `group` is the group of the
   first class: that class, then the classes that this network confuses with

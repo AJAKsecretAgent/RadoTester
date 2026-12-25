@@ -4,22 +4,15 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>RadoTester explorer</title>
-<meta name="claude:search" content="An interactive explorer of a simulated robotic radiosurgery machine and its quality-assurance tests; a research simulation, not clinical software. You pick a broken part and drag its size, then see where the dose lands on two films, which of five routine tests notice, and what a fault classifier answers. Further views show a fault-by-test coverage table with detection curves, the classifier's evaluation, an error budget and the limits of the work.">
+<meta name="claude:search" content="An interactive explorer of a simulated robotic radiosurgery machine and its quality-assurance tests; a research simulation, not clinical software. You pick a broken part and drag its size, and an animated schematic of the machine sweeps its radiation source through the planned beam positions, ringing the broken part and drawing the planned against the delivered beam, while a line says how far the dose lands off plan, how many of five routine tests catch it and what a fault classifier answers. The dose films open in a dialog, and a side panel holds the test readings, the classifier's probabilities, the node survey, a recorded language-model explanation and links to views of test coverage, the classifier's evaluation, an error budget and the limits of the work.">
 <meta name="description" content="Break a simulated radiosurgery machine and see which routine QA tests notice. Research simulation, not clinical software.">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&amp;display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;display=swap">
 <link rel="stylesheet" href="css/explorer.css">
 <link rel="icon" href="data:,">
 </head>
 <body>
 <header class="top">
-  <p class="name"><b>RadoTester</b> <span>Simulation. Not clinical software.</span></p>
-  <nav id="views" aria-label="Views">
-    <a href="#break">Break the machine</a>
-    <a href="#coverage">What the tests catch</a>
-    <a href="#classifier">The classifier</a>
-    <a href="#budget">Error budget</a>
-    <a href="#trust">Trust and limits</a>
-  </nav>
+  <p class="name"><a href="#break"><b>RadoTester</b></a> <span>Simulation. Not clinical software.</span></p>
 </header>
 <main id="app">
   <p class="boot-note" id="boot-note">Loading. If this line stays, the page cannot read its files: in the project folder run <code>make explorer</code> and open http://127.0.0.1:8765/.</p>
