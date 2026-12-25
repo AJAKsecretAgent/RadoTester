@@ -2,7 +2,7 @@
 
 Deadline: today, 5 PM US Eastern. The steps below take about two hours and a quarter in total. Aim to press "submit" by 4 PM, so that a failed upload or a rule question still leaves an hour.
 
-The branch on GitHub ends at commit `57e24dc` ("CI SlayHacks"), which you pushed on 25 December at 01:37. Everything done since then is on this Mac only. Local commit `1b53f75` ("Apply the audit fixes and add the judges' explorer", 04:07) holds the audit fixes, the explorer and the rewritten documents. The last edits came after it: small code and test edits that make the checks pass on Python 3.11, and the last changes of the explorer and of the documents. They are in local commit `20cc075` ("Pass on Python 3.11, check the explorer and align the documents"). After that commit, on the morning of 25 December, the explorer was rebuilt at your request to make it simpler: one list, one slider, one sentence and three columns on the first view, and far fewer words on the others. Its numbers did not change. The rebuilt page and the documents that describe it are in a later local commit, or still uncommitted (`git log --oneline -5` and `git status --short` show which); the assistant updated the private page on your Claude account to the new version at about 11:26. None of this has been pushed. The assistant that prepared these files does not push, does not make anything public and does not submit: everything in this list is yours to do. Until the push of step 5, the branch on GitHub shows the older `README.md` and `submission/` files, with claims that were corrected later in the night.
+The branch on GitHub ends at commit `20cc075` ("Pass on Python 3.11, check the explorer and align the documents"), which you pushed on the morning of 25 December. After that commit the explorer was rebuilt at your request to make it simpler: one list, one slider, one sentence and three columns on the first view, and far fewer words on the others. Its numbers did not change. The rebuilt page and the documents that describe it are in local commit `421a636` ("Rebuild the explorer to a simpler layout") and any later one (`git log --oneline -5` and `git status --short` show what is local), and the assistant updated the private page on your Claude account to the new version at about 11:26. These later commits have not been pushed. The assistant that prepared these files does not push, does not make anything public and does not submit: everything in this list is yours to do. Until the push of step 5, the branch on GitHub shows the older explorer and the documents that describe it.
 
 | # | Step | Time |
 |---|---|---|
@@ -84,12 +84,12 @@ make lint && make typecheck && make test
 
 ```bash
 cd ~/Downloads/RadoTester
-git log --oneline -5                 # 1b53f75 and anything above it is on this Mac only
+git log --oneline -5                 # commits above 20cc075 are on this Mac only
 git status --short                   # files listed here are not committed yet
 git diff --stat origin/SlayHacks     # everything the push will publish
 ```
 
-- Look at what the push will publish. New since the pushed commit: the explorer (`docs/explorer/`, `configs/explorer.yaml`, `scripts/export_explorer.py`, `scripts/record_assistant_answers.py`, `src/radotester/explorer.py`, their tests), the corrected coverage figures and model card, the retaken screenshots, the rewritten `README.md` and `submission/` files, and smaller code changes (among them the sentence added to the assistant's instructions and the four edits for Python 3.11).
+- Look at what the push will publish. If you have already pushed up to `20cc075`, it is the rebuilt explorer and the documents that describe it. New since the first pushed commit of 01:37: the explorer (`docs/explorer/`, `configs/explorer.yaml`, `scripts/export_explorer.py`, `scripts/record_assistant_answers.py`, `src/radotester/explorer.py`, their tests), the corrected coverage figures and model card, the retaken screenshots, the rewritten `README.md` and `submission/` files, and smaller code changes (among them the sentence added to the assistant's instructions and the four edits for Python 3.11).
 - Confirm that the private files are ignored. This command must print three lines, `token.txt`, `PROPOSAL.md` and the name of the PDF in the project folder, and `git status` must not list any of them, nor any other file you do not mean to publish:
 
 ```bash
@@ -122,7 +122,7 @@ rm -rf "$CHECK"
 
 - The workflow in `.github/workflows/ci.yml` now starts on a push to `SlayHacks`. It runs the linter, the type checker, the tests and `make figures` on Linux, once with Python 3.11 and once with Python 3.12, with a limit of 90 minutes.
 - The commit pushed at 01:37 already held this trigger, so that push probably started a first run; the assistant does not open GitHub and does not know its result. Your push of step 5 starts another one. Every result quoted in the text was produced on this Mac; see the hand-over note for the run on Python 3.11.
-- Expect a red cross on the Python 3.11 job of that first run. The pushed commit does not have the four code edits for Python 3.11, and without them part of the tests failed on Python 3.11 on this Mac. Your push of step 5 carries the edits.
+- Expect a red cross on the Python 3.11 job of that first run. The commit pushed at 01:37 does not have the four code edits for Python 3.11, and without them part of the tests failed on Python 3.11 on this Mac. Commit `20cc075`, which you pushed later that morning, carries the edits, so the run it started is the first one that can pass on both Python versions.
 - Do not wait for it. A red cross there on Linux or on Python 3.11 is a known open risk and does not block the submission. The "Limitations" section of `submission/devpost.md` and the Quickstart of `README.md` already say that the workflow probably ran once, that its result is not known to us and that Linux counts as untested.
 - If the run of your own push has finished and is green when you fill in the form, you may change those sentences to say that the checks pass on Linux with both Python versions. If it failed or is still running, leave them as they are. A result of the earlier run says nothing about the code you push in step 5.
 
